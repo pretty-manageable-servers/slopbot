@@ -6,7 +6,7 @@ import { defaultDecisionThresholds, type DecisionThresholds } from './participat
 import { loadOperationsConfig, type OperationsConfig } from './operations-config.js';
 
 export interface Config {
-  voice?: { voice: string; sttModel?: string; instructions?: string };
+  voice?: { voice: string; sttModel?: string; sampleRate?: number; instructions?: string };
   operations?: OperationsConfig;
   objectStorage?: import("./adapters/s3-storage.js").S3StorageOptions;
   sandboxApiKey?: string;
@@ -128,8 +128,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!accessId || !accessSecret || !env.SEARXNG_URL || new URL(env.SEARXNG_URL).protocol !== "https:") throw new Error("Protected search requires HTTPS SEARXNG_URL and both SEARXNG_ACCESS_CLIENT_ID and SEARXNG_ACCESS_CLIENT_SECRET");
   }
   if ([...(env.VOICE_INSTRUCTIONS?.trim() ?? '')].length > 1000) throw new Error('VOICE_INSTRUCTIONS must be at most 1000 characters');
+  const sampleRate = Number(env.VOICE_SAMPLE_RATE?.trim() || 24000);
+  if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000) throw new Error('VOICE_SAMPLE_RATE must be an integer from 8000 to 192000');
   return {
-    ...(!local && enabled('VOICE_ENABLED', true) ? { voice: { voice: env.VOICE_NAME?.trim() || 'alloy', sttModel: env.STT_MODEL?.trim() || 'squall', ...(env.VOICE_INSTRUCTIONS?.trim() ? { instructions: env.VOICE_INSTRUCTIONS.trim() } : {}) } } : {}),
+    ...(!local && enabled('VOICE_ENABLED', true) ? { voice: { voice: env.VOICE_NAME?.trim() || 'alloy', sttModel: env.STT_MODEL?.trim() || 'squall', sampleRate, ...(env.VOICE_INSTRUCTIONS?.trim() ? { instructions: env.VOICE_INSTRUCTIONS.trim() } : {}) } } : {}),
     ...(operations ? { operations } : {}),
     ...(objectStorage ? { objectStorage } : {}),
     ...(accessId && accessSecret ? { searxngAccess: { clientId: accessId, clientSecret: accessSecret } } : {}),

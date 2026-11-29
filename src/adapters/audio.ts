@@ -1,4 +1,5 @@
 import { providerError } from '../errors.js';
+import { speechText } from '../speech-text.js';
 
 /** Discord receive audio is signed 16-bit PCM, 48 kHz stereo. */
 export function pcmWav(pcm: Buffer): Buffer {
@@ -11,20 +12,55 @@ export function pcmWav(pcm: Buffer): Buffer {
   return Buffer.concat([header, pcm]);
 }
 
-/** Thunder returns 24 kHz mono PCM WAV. Convert to Discord's raw playback format without ffmpeg. */
+/** Thunder returns mono 16-bit PCM WAV at the model's rate. Convert to Discord's raw playback format without ffmpeg. */
 export function speechPcm(wav: Buffer): Buffer {
   if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') throw new Error('Speech response is not WAV');
-  let valid = false, data: Buffer | undefined;
+  let valid = false, rate = 0, data: Buffer | undefined;
   for (let offset = 12; offset + 8 <= wav.length;) {
     const size = wav.readUInt32LE(offset + 4), start = offset + 8;
     if (start + size > wav.length) throw new Error('Truncated speech WAV');
     const type = wav.toString('ascii', offset, offset + 4);
-    if (type === 'fmt ') valid = size >= 16 && wav.readUInt16LE(start) === 1 && wav.readUInt16LE(start + 2) === 1 && wav.readUInt32LE(start + 4) === 24000 && wav.readUInt16LE(start + 14) === 16;
+    if (type === 'fmt ') {
+      rate = size >= 16 ? wav.readUInt32LE(start + 4) : 0;
+      valid = size >= 16 && wav.readUInt16LE(start) === 1 && wav.readUInt16LE(start + 2) === 1 && rate >= 8000 && rate <= 192000 && wav.readUInt16LE(start + 14) === 16;
+    }
     if (type === 'data') data = wav.subarray(start, start + size);
     offset = start + size + (size % 2);
   }
-  if (!valid || !data || data.length % 2) throw new Error('Expected 24 kHz mono 16-bit PCM speech');
-  return speechSamples(data);
+  if (!valid || !data || data.length % 2) throw new Error('Expected mono 16-bit PCM speech');
+  return new SpeechResampler(rate).push(data);
+}
+
+/**
+ * Mono s16le at `rate` to Discord's 48 kHz stereo s16le by linear interpolation. 24 kHz is an exact 4x copy.
+ * Output sample k sits at input position k * rate / 48000; the last input sample and the output count carry
+ * across `push` calls, so chunk joins are seamless. The final input sample only anchors interpolation.
+ */
+export class SpeechResampler {
+  private consumed = 0; // input samples seen so far
+  private produced = 0; // output samples written so far
+  private last = 0;
+  constructor(private readonly rate: number) {}
+
+  /** `data` is s16le with an even length. */
+  push(data: Buffer): Buffer {
+    if (this.rate === 24000) return speechSamples(data);
+    const count = data.length / 2, base = this.consumed;
+    if (!count) return Buffer.alloc(0);
+    const at = (index: number): number => index < base ? this.last : data.readInt16LE((index - base) * 2);
+    const out: number[] = [];
+    for (;; this.produced++) {
+      const scaled = this.produced * this.rate, index = Math.floor(scaled / 48000);
+      if (index + 1 >= base + count) break;
+      const a = at(index), sample = Math.round(a + (at(index + 1) - a) * ((scaled % 48000) / 48000));
+      out.push(sample, sample);
+    }
+    this.consumed += count;
+    this.last = data.readInt16LE((count - 1) * 2);
+    const pcm = Buffer.alloc(out.length * 2);
+    out.forEach((sample, index) => pcm.writeInt16LE(sample, index * 2));
+    return pcm;
+  }
 }
 
 /** 24 kHz mono s16le samples to Discord's 48 kHz stereo s16le. Each sample is copied 4 times. `data` has an even length. */
@@ -52,7 +88,7 @@ function sseEvent(line: string): SseEvent {
 }
 
 export class PmAudio {
-  constructor(private readonly baseUrl: string, private readonly apiKey: string, private readonly voice: string, private readonly fetcher: typeof fetch = fetch, private readonly sttModel = 'squall') {}
+  constructor(private readonly baseUrl: string, private readonly apiKey: string, private readonly voice: string, private readonly fetcher: typeof fetch = fetch, private readonly sttModel = 'squall', private readonly streamRate = 24000) {}
 
   private async request(path: string, body: BodyInit, json: boolean, signal: AbortSignal): Promise<Response> {
     const response = await this.fetcher(`${this.baseUrl.replace(/\/$/, '')}/audio/${path}`, {
@@ -77,10 +113,11 @@ export class PmAudio {
     return result.text.trim();
   }
 
-  /** Thunder speech as the API's own WAV bytes (24 kHz mono). `instructions` describes the voice; without it the model picks a random speaker. */
+  /** Thunder speech as the API's own WAV bytes (mono, at the model's rate). `instructions` describes the voice; without it the model picks a random speaker. */
   async speakWav(text: string, signal: AbortSignal, instructions?: string): Promise<Buffer> {
-    if (!text.length || text.length > 4096) throw new Error('Speech requires 1 to 4096 characters');
-    const body = { model: 'thunder', input: text, voice: this.voice, response_format: 'wav', ...(instructions ? { instructions } : {}) };
+    const input = speechText(text);
+    if (!input.length || input.length > 4096) throw new Error('Speech requires 1 to 4096 characters');
+    const body = { model: 'thunder', input, voice: this.voice, response_format: 'wav', ...(instructions ? { instructions } : {}) };
     const response = await this.request('speech', JSON.stringify(body), true, signal);
     return Buffer.from(await response.arrayBuffer());
   }
@@ -95,8 +132,9 @@ export class PmAudio {
    * is read as one WAV and yielded once. A sample split across two deltas waits for its second byte.
    */
   async *speakStream(text: string, signal: AbortSignal, instructions?: string): AsyncGenerator<Buffer> {
-    if (!text.length || text.length > 4096) throw new Error('Speech requires 1 to 4096 characters');
-    const body = { model: 'thunder', input: text, voice: this.voice, stream: true, stream_format: 'sse', ...(instructions ? { instructions } : {}) };
+    const input = speechText(text);
+    if (!input.length || input.length > 4096) throw new Error('Speech requires 1 to 4096 characters');
+    const body = { model: 'thunder', input, voice: this.voice, stream: true, stream_format: 'sse', ...(instructions ? { instructions } : {}) };
     const response = await this.request('speech', JSON.stringify(body), true, signal);
     if (!(response.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
       yield speechPcm(Buffer.from(await response.arrayBuffer()));
@@ -105,6 +143,7 @@ export class PmAudio {
     if (!response.body) throw new Error('Speech stream has no body');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
+    const resampler = new SpeechResampler(this.streamRate);
     let streamText = '', odd = Buffer.alloc(0), finished = false;
     try {
       while (!finished) {
@@ -120,7 +159,7 @@ export class PmAudio {
           const bytes = Buffer.concat([odd, event.audio]);
           const usable = bytes.length - (bytes.length % 2);
           odd = Buffer.from(bytes.subarray(usable));
-          if (usable > 0) yield speechSamples(bytes.subarray(0, usable));
+          if (usable > 0) { const pcm = resampler.push(bytes.subarray(0, usable)); if (pcm.length) yield pcm; }
         }
         if (done) break;
       }
