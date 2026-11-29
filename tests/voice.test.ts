@@ -25,7 +25,7 @@ test('Discord PCM produces valid WAV and Thunder WAV converts into 48 kHz stereo
   assert.equal(wav.readUInt16LE(22), 2);
   const pcm = speechPcm(thunderWav());
   assert.deepEqual([...new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2)], [1, 1, 1, 1, -2, -2, -2, -2]);
-  assert.throws(() => speechPcm(wav), /24 kHz/);
+  assert.throws(() => speechPcm(wav), /Expected mono 16-bit PCM/);
   assert.throws(() => speechPcm(thunderWav().subarray(0, 45)), /Truncated/);
   assert.throws(() => speechPcm(Buffer.from('not audio')), /not WAV/);
 });
@@ -192,4 +192,70 @@ test('voice join requires the requester to be in a voice channel; stop removes i
   await assert.rejects(tool.execute(context, { action: 'join' }), /Join a server voice channel first/);
   assert.equal(await tool.execute(context, { action: 'status' }), `No active voice session.\nVoice style: ${DEFAULT_VOICE_INSTRUCTIONS}`);
   voice.stop(); assert.equal(client.listenerCount('voiceStateUpdate'), 0);
+});
+
+function monoWav(rate: number, samples: number[]): Buffer {
+  const wav = pcmWav(Buffer.from(new Int16Array(samples).buffer));
+  wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28); wav.writeUInt16LE(2, 32);
+  return wav;
+}
+const int16s = (pcm: Buffer) => [...new Int16Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.length))];
+
+function sseResponse(chunks: Buffer[]): Response {
+  const body = chunks.map(chunk => `data: ${JSON.stringify({ type: 'speech.audio.delta', audio: chunk.toString('base64') })}\n\n`).join('') + 'data: {"type":"speech.audio.done"}\n\ndata: [DONE]\n\n';
+  return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+}
+
+test('speechPcm resamples 44.1 kHz mono to 48 kHz stereo and keeps 24 kHz a bit-identical 4x copy', () => {
+  const samples = Array.from({ length: 4410 }, (_, index) => Math.round(Math.sin(index / 20) * 20000));
+  const out = int16s(speechPcm(monoWav(44100, samples)));
+  assert.ok(Math.abs(out.length - 4410 * 48000 / 44100 * 2) <= 4);
+  for (let index = 0; index < out.length; index += 2) assert.equal(out[index], out[index + 1]);
+  assert.ok(Math.abs(out[0]!) < 400);
+  assert.ok(Math.abs(out[2000]! - samples[Math.floor(1000 * 44100 / 48000)]!) < 800);
+  assert.deepEqual(int16s(speechPcm(monoWav(24000, [5, -7]))), [5, 5, 5, 5, -7, -7, -7, -7]);
+  assert.throws(() => speechPcm(monoWav(7999, [1, 2])), /Expected mono 16-bit PCM/);
+});
+
+test('speakStream resamples across odd chunk boundaries exactly like one-shot resampling', async () => {
+  const samples = Array.from({ length: 3000 }, (_, index) => Math.round(Math.sin(index / 13) * 15000));
+  const pcm = Buffer.from(new Int16Array(samples).buffer);
+  const cuts = [0, 1, 7, 1001, 1002, 3333, pcm.length];
+  const chunks = cuts.slice(1).map((end, index) => pcm.subarray(cuts[index], end));
+  const audio = new PmAudio('https://example.com', 'test', 'alloy', async () => sseResponse(chunks), 'squall', 44100);
+  const got: Buffer[] = [];
+  for await (const part of audio.speakStream('hello', new AbortController().signal)) got.push(part);
+  assert.deepEqual(int16s(Buffer.concat(got)), int16s(speechPcm(monoWav(44100, samples))));
+  const slow = new PmAudio('https://example.com', 'test', 'alloy', async () => sseResponse([pcm.subarray(0, 6)]));
+  const quad: Buffer[] = [];
+  for await (const part of slow.speakStream('hello', new AbortController().signal)) quad.push(part);
+  assert.deepEqual(int16s(Buffer.concat(quad)), samples.slice(0, 3).flatMap(s => Array(4).fill(s)));
+});
+
+test('VOICE_SAMPLE_RATE defaults to 24000 and rejects out-of-range values', () => {
+  const env = { DISCORD_BOT_TOKEN: 'test', LLM_API_KEY: 'test' };
+  assert.equal(loadConfig(env).voice?.sampleRate, 24000);
+  assert.equal(loadConfig({ ...env, VOICE_SAMPLE_RATE: '44100' }).voice?.sampleRate, 44100);
+  assert.throws(() => loadConfig({ ...env, VOICE_SAMPLE_RATE: '100' }), /VOICE_SAMPLE_RATE/);
+});
+
+test('lowpassHz attenuates 15 kHz by 60 dB, passes 1 kHz, and chunked output equals one-shot', async () => {
+  const sine = (hz: number) => Array.from({ length: 4410 }, (_, index) => Math.round(Math.sin(2 * Math.PI * hz * index / 44100) * 10000));
+  const peak = (pcm: Buffer) => Math.max(...int16s(pcm).slice(400, -400).map(Math.abs));
+  assert.ok(20 * Math.log10(peak(speechPcm(monoWav(44100, sine(15000)), 12000)) / 10000) < -60);
+  assert.ok(Math.abs(20 * Math.log10(peak(speechPcm(monoWav(44100, sine(1000)), 12000)) / 10000)) < 0.5);
+  // Unfiltered 44.1 -> 48 kHz: the 1 kHz tone's aliases above 3 kHz stay 60 dB down (Hann-windowed DFT).
+  const clean = int16s(speechPcm(monoWav(44100, sine(1000)))).filter((_, index) => index % 2 === 0).slice(500, 4000);
+  const energy = (hz: number) => { let re = 0, im = 0; clean.forEach((v, n) => { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * n / clean.length); re += w * v * Math.cos(2 * Math.PI * hz * n / 48000); im += w * v * Math.sin(2 * Math.PI * hz * n / 48000); }); return Math.hypot(re, im); };
+  for (let hz = 3000; hz <= 23000; hz += 1000) assert.ok(20 * Math.log10(energy(hz) / energy(1000)) < -60, `${hz} Hz`);
+  const samples = sine(5000).map((value, index) => value + (index % 7) * 300);
+  const pcm = Buffer.from(new Int16Array(samples).buffer);
+  const cuts = [0, 1, 7, 1001, 1002, 3333, pcm.length];
+  const chunks = cuts.slice(1).map((end, index) => pcm.subarray(cuts[index], end));
+  const audio = new PmAudio('https://example.com', 'test', 'alloy', async () => sseResponse(chunks), 'squall', 44100, 12000);
+  const got: Buffer[] = [];
+  for await (const part of audio.speakStream('hello', new AbortController().signal)) got.push(part);
+  assert.deepEqual(int16s(Buffer.concat(got)), int16s(speechPcm(monoWav(44100, samples), 12000)));
+  assert.equal(loadConfig({ DISCORD_BOT_TOKEN: 'test', LLM_API_KEY: 'test', VOICE_LOWPASS_HZ: '12000' }).voice?.lowpassHz, 12000);
+  assert.throws(() => loadConfig({ DISCORD_BOT_TOKEN: 'test', LLM_API_KEY: 'test', VOICE_LOWPASS_HZ: '50' }), /VOICE_LOWPASS_HZ/);
 });
