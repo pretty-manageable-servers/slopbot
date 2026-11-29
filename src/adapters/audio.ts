@@ -28,66 +28,81 @@ export function speechPcm(wav: Buffer, lowpassHz?: number): Buffer {
     offset = start + size + (size % 2);
   }
   if (!valid || !data || data.length % 2) throw new Error('Expected mono 16-bit PCM speech');
-  return new SpeechResampler(rate, lowpassHz).push(data);
+  return (resampler => Buffer.concat([resampler.push(data), resampler.flush()]))(new SpeechResampler(rate, lowpassHz));
+}
+
+const ZERO_CROSSINGS = 32, PHASES = 256, KAISER_BETA = 8.6;
+
+function besselI0(x: number): number {
+  let sum = 1, term = 1;
+  for (let k = 1; k < 60; k++) { term *= (x / (2 * k)) ** 2; sum += term; }
+  return sum;
 }
 
 /**
- * Mono s16le at `rate` to Discord's 48 kHz stereo s16le by linear interpolation. 24 kHz is an exact 4x copy.
- * Output sample k sits at input position k * rate / 48000; the last input sample and the output count carry
- * across `push` calls, so chunk joins are seamless. The final input sample only anchors interpolation.
+ * Mono s16le at `rate` to Discord's 48 kHz stereo s16le with one band-limited windowed-sinc (Kaiser) interpolator, so the
+ * low-pass and the anti-alias are the same kernel. The cutoff is the lowest of `lowpassHz` and 0.45 of both rates; the kernel spans
+ * 32 zero crossings per side. Output sample k sits at input position k * rate / 48000 (exact integer arithmetic), and the
+ * input history carries across `push` calls, so chunked output equals one-shot output. 24 kHz without a low-pass is an exact 4x copy.
+ * `flush` emits the tail that waits for future input; call it once at the end.
  */
 export class SpeechResampler {
-  private consumed = 0; // input samples seen so far
-  private produced = 0; // output samples written so far
-  private last = 0;
-  private readonly taps: number[] | undefined;
-  private history: number[] = [];
-  /** `lowpassHz` below the input's Nyquist filters the input first (63-tap Blackman windowed sinc; the delay line carries across pushes). */
-  constructor(private readonly rate: number, lowpassHz?: number) {
-    if (lowpassHz && lowpassHz < rate / 2) {
-      const cutoff = lowpassHz / rate, mid = 31;
-      const raw = Array.from({ length: 63 }, (_, k) => {
-        const x = k - mid, sinc = x === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
-        return sinc * (0.42 - 0.5 * Math.cos(2 * Math.PI * k / 62) + 0.08 * Math.cos(4 * Math.PI * k / 62));
-      });
-      const gain = raw.reduce((a, b) => a + b, 0);
-      this.taps = raw.map(tap => tap / gain);
-      this.history = Array(62).fill(0);
-    }
-  }
+  private readonly exact: boolean;
+  private readonly half: number = 0; // input samples on each side of the interpolation point
+  private readonly table: Float64Array = new Float64Array(0); // PHASES + 1 rows of 2 * half taps
+  private buf: number[] = []; // input samples from absolute index `start`
+  private start = 0;
+  private consumed = 0;
+  private produced = 0;
 
-  private filter(data: Buffer): Buffer {
-    const taps = this.taps!, count = data.length / 2;
-    const ext = [...this.history, ...Array.from({ length: count }, (_, i) => data.readInt16LE(i * 2))];
-    const out = Buffer.alloc(data.length);
-    for (let i = 0; i < count; i++) {
+  constructor(private readonly rate: number, lowpassHz?: number) {
+    this.exact = rate === 24000 && !lowpassHz;
+    if (this.exact) return;
+    const cutoff = Math.min(lowpassHz ?? Infinity, 0.45 * rate, 0.45 * 48000) / rate;
+    const radius = ZERO_CROSSINGS / (2 * cutoff), half = Math.ceil(radius), width = 2 * half;
+    const table = new Float64Array((PHASES + 1) * width), norm = besselI0(KAISER_BETA);
+    for (let phase = 0; phase <= PHASES; phase++) {
       let sum = 0;
-      for (let k = 0; k < 63; k++) sum += taps[k]! * ext[i + 62 - k]!;
-      out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sum))), i * 2);
+      for (let tap = 0; tap < width; tap++) {
+        const d = tap - (half - 1) - phase / PHASES, ratio = d / radius;
+        const value = Math.abs(ratio) >= 1 ? 0 : (d === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * d) / (Math.PI * d)) * besselI0(KAISER_BETA * Math.sqrt(1 - ratio * ratio)) / norm;
+        table[phase * width + tap] = value; sum += value;
+      }
+      for (let tap = 0; tap < width; tap++) table[phase * width + tap]! /= sum;
     }
-    this.history = ext.slice(ext.length - 62);
-    return out;
+    this.half = half; this.table = table;
+    this.start = -half; this.buf = Array(half).fill(0);
   }
 
   /** `data` is s16le with an even length. */
   push(data: Buffer): Buffer {
-    if (this.taps) data = this.filter(data);
-    if (this.rate === 24000) return speechSamples(data);
-    const count = data.length / 2, base = this.consumed;
-    if (!count) return Buffer.alloc(0);
-    const at = (index: number): number => index < base ? this.last : data.readInt16LE((index - base) * 2);
+    if (this.exact) return speechSamples(data);
+    const count = data.length / 2, half = this.half, width = 2 * half;
+    for (let i = 0; i < count; i++) this.buf.push(data.readInt16LE(i * 2));
+    this.consumed += count;
     const out: number[] = [];
     for (;; this.produced++) {
       const scaled = this.produced * this.rate, index = Math.floor(scaled / 48000);
-      if (index + 1 >= base + count) break;
-      const a = at(index), sample = Math.round(a + (at(index + 1) - a) * ((scaled % 48000) / 48000));
+      if (index + half >= this.consumed) break;
+      const position = (scaled % 48000) / 48000 * PHASES, phase = Math.floor(position), mix = position - phase;
+      const row = phase * width, next = row + width, first = index - (half - 1) - this.start;
+      let sum = 0;
+      for (let tap = 0; tap < width; tap++) {
+        const a = this.table[row + tap]!;
+        sum += this.buf[first + tap]! * (a + (this.table[next + tap]! - a) * mix);
+      }
+      const sample = Math.max(-32768, Math.min(32767, Math.round(sum)));
       out.push(sample, sample);
     }
-    this.consumed += count;
-    this.last = data.readInt16LE((count - 1) * 2);
+    const keep = Math.floor(this.produced * this.rate / 48000) - (half - 1);
+    if (keep > this.start) { this.buf.splice(0, keep - this.start); this.start = keep; }
     const pcm = Buffer.alloc(out.length * 2);
-    out.forEach((sample, index) => pcm.writeInt16LE(sample, index * 2));
+    out.forEach((sample, i) => pcm.writeInt16LE(sample, i * 2));
     return pcm;
+  }
+
+  flush(): Buffer {
+    return this.exact ? Buffer.alloc(0) : this.push(Buffer.alloc(this.half * 2));
   }
 }
 
@@ -191,6 +206,8 @@ export class PmAudio {
         }
         if (done) break;
       }
+      const tail = resampler.flush();
+      if (tail.length) yield tail;
     } finally {
       await reader.cancel().catch(() => undefined);
     }

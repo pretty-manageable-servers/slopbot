@@ -211,7 +211,7 @@ test('speechPcm resamples 44.1 kHz mono to 48 kHz stereo and keeps 24 kHz a bit-
   const out = int16s(speechPcm(monoWav(44100, samples)));
   assert.ok(Math.abs(out.length - 4410 * 48000 / 44100 * 2) <= 4);
   for (let index = 0; index < out.length; index += 2) assert.equal(out[index], out[index + 1]);
-  assert.equal(out[0], samples[0]);
+  assert.ok(Math.abs(out[0]!) < 400);
   assert.ok(Math.abs(out[2000]! - samples[Math.floor(1000 * 44100 / 48000)]!) < 800);
   assert.deepEqual(int16s(speechPcm(monoWav(24000, [5, -7]))), [5, 5, 5, 5, -7, -7, -7, -7]);
   assert.throws(() => speechPcm(monoWav(7999, [1, 2])), /Expected mono 16-bit PCM/);
@@ -239,11 +239,15 @@ test('VOICE_SAMPLE_RATE defaults to 24000 and rejects out-of-range values', () =
   assert.throws(() => loadConfig({ ...env, VOICE_SAMPLE_RATE: '100' }), /VOICE_SAMPLE_RATE/);
 });
 
-test('lowpassHz attenuates 15 kHz by 30 dB, passes 1 kHz, and chunked output equals one-shot', async () => {
+test('lowpassHz attenuates 15 kHz by 60 dB, passes 1 kHz, and chunked output equals one-shot', async () => {
   const sine = (hz: number) => Array.from({ length: 4410 }, (_, index) => Math.round(Math.sin(2 * Math.PI * hz * index / 44100) * 10000));
   const peak = (pcm: Buffer) => Math.max(...int16s(pcm).slice(400, -400).map(Math.abs));
-  assert.ok(20 * Math.log10(peak(speechPcm(monoWav(44100, sine(15000)), 12000)) / 10000) < -30);
-  assert.ok(Math.abs(20 * Math.log10(peak(speechPcm(monoWav(44100, sine(1000)), 12000)) / 10000)) < 1);
+  assert.ok(20 * Math.log10(peak(speechPcm(monoWav(44100, sine(15000)), 12000)) / 10000) < -60);
+  assert.ok(Math.abs(20 * Math.log10(peak(speechPcm(monoWav(44100, sine(1000)), 12000)) / 10000)) < 0.5);
+  // Unfiltered 44.1 -> 48 kHz: the 1 kHz tone's aliases above 3 kHz stay 60 dB down (Hann-windowed DFT).
+  const clean = int16s(speechPcm(monoWav(44100, sine(1000)))).filter((_, index) => index % 2 === 0).slice(500, 4000);
+  const energy = (hz: number) => { let re = 0, im = 0; clean.forEach((v, n) => { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * n / clean.length); re += w * v * Math.cos(2 * Math.PI * hz * n / 48000); im += w * v * Math.sin(2 * Math.PI * hz * n / 48000); }); return Math.hypot(re, im); };
+  for (let hz = 3000; hz <= 23000; hz += 1000) assert.ok(20 * Math.log10(energy(hz) / energy(1000)) < -60, `${hz} Hz`);
   const samples = sine(5000).map((value, index) => value + (index % 7) * 300);
   const pcm = Buffer.from(new Int16Array(samples).buffer);
   const cuts = [0, 1, 7, 1001, 1002, 3333, pcm.length];
