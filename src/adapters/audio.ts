@@ -13,7 +13,7 @@ export function pcmWav(pcm: Buffer): Buffer {
 }
 
 /** Thunder returns mono 16-bit PCM WAV at the model's rate. Convert to Discord's raw playback format without ffmpeg. */
-export function speechPcm(wav: Buffer): Buffer {
+export function speechPcm(wav: Buffer, lowpassHz?: number): Buffer {
   if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') throw new Error('Speech response is not WAV');
   let valid = false, rate = 0, data: Buffer | undefined;
   for (let offset = 12; offset + 8 <= wav.length;) {
@@ -28,7 +28,7 @@ export function speechPcm(wav: Buffer): Buffer {
     offset = start + size + (size % 2);
   }
   if (!valid || !data || data.length % 2) throw new Error('Expected mono 16-bit PCM speech');
-  return new SpeechResampler(rate).push(data);
+  return new SpeechResampler(rate, lowpassHz).push(data);
 }
 
 /**
@@ -40,10 +40,38 @@ export class SpeechResampler {
   private consumed = 0; // input samples seen so far
   private produced = 0; // output samples written so far
   private last = 0;
-  constructor(private readonly rate: number) {}
+  private readonly taps: number[] | undefined;
+  private history: number[] = [];
+  /** `lowpassHz` below the input's Nyquist filters the input first (63-tap Blackman windowed sinc; the delay line carries across pushes). */
+  constructor(private readonly rate: number, lowpassHz?: number) {
+    if (lowpassHz && lowpassHz < rate / 2) {
+      const cutoff = lowpassHz / rate, mid = 31;
+      const raw = Array.from({ length: 63 }, (_, k) => {
+        const x = k - mid, sinc = x === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
+        return sinc * (0.42 - 0.5 * Math.cos(2 * Math.PI * k / 62) + 0.08 * Math.cos(4 * Math.PI * k / 62));
+      });
+      const gain = raw.reduce((a, b) => a + b, 0);
+      this.taps = raw.map(tap => tap / gain);
+      this.history = Array(62).fill(0);
+    }
+  }
+
+  private filter(data: Buffer): Buffer {
+    const taps = this.taps!, count = data.length / 2;
+    const ext = [...this.history, ...Array.from({ length: count }, (_, i) => data.readInt16LE(i * 2))];
+    const out = Buffer.alloc(data.length);
+    for (let i = 0; i < count; i++) {
+      let sum = 0;
+      for (let k = 0; k < 63; k++) sum += taps[k]! * ext[i + 62 - k]!;
+      out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sum))), i * 2);
+    }
+    this.history = ext.slice(ext.length - 62);
+    return out;
+  }
 
   /** `data` is s16le with an even length. */
   push(data: Buffer): Buffer {
+    if (this.taps) data = this.filter(data);
     if (this.rate === 24000) return speechSamples(data);
     const count = data.length / 2, base = this.consumed;
     if (!count) return Buffer.alloc(0);
@@ -88,7 +116,7 @@ function sseEvent(line: string): SseEvent {
 }
 
 export class PmAudio {
-  constructor(private readonly baseUrl: string, private readonly apiKey: string, private readonly voice: string, private readonly fetcher: typeof fetch = fetch, private readonly sttModel = 'squall', private readonly streamRate = 24000) {}
+  constructor(private readonly baseUrl: string, private readonly apiKey: string, private readonly voice: string, private readonly fetcher: typeof fetch = fetch, private readonly sttModel = 'squall', private readonly streamRate = 24000, private readonly lowpassHz?: number) {}
 
   private async request(path: string, body: BodyInit, json: boolean, signal: AbortSignal): Promise<Response> {
     const response = await this.fetcher(`${this.baseUrl.replace(/\/$/, '')}/audio/${path}`, {
@@ -124,7 +152,7 @@ export class PmAudio {
 
   /** Thunder speech converted to Discord's playback format. */
   async speak(text: string, signal: AbortSignal, instructions?: string): Promise<Buffer> {
-    return speechPcm(await this.speakWav(text, signal, instructions));
+    return speechPcm(await this.speakWav(text, signal, instructions), this.lowpassHz);
   }
 
   /**
@@ -137,13 +165,13 @@ export class PmAudio {
     const body = { model: 'thunder', input, voice: this.voice, stream: true, stream_format: 'sse', ...(instructions ? { instructions } : {}) };
     const response = await this.request('speech', JSON.stringify(body), true, signal);
     if (!(response.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
-      yield speechPcm(Buffer.from(await response.arrayBuffer()));
+      yield speechPcm(Buffer.from(await response.arrayBuffer()), this.lowpassHz);
       return;
     }
     if (!response.body) throw new Error('Speech stream has no body');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    const resampler = new SpeechResampler(this.streamRate);
+    const resampler = new SpeechResampler(this.streamRate, this.lowpassHz);
     let streamText = '', odd = Buffer.alloc(0), finished = false;
     try {
       while (!finished) {

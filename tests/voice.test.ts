@@ -238,3 +238,20 @@ test('VOICE_SAMPLE_RATE defaults to 24000 and rejects out-of-range values', () =
   assert.equal(loadConfig({ ...env, VOICE_SAMPLE_RATE: '44100' }).voice?.sampleRate, 44100);
   assert.throws(() => loadConfig({ ...env, VOICE_SAMPLE_RATE: '100' }), /VOICE_SAMPLE_RATE/);
 });
+
+test('lowpassHz attenuates 15 kHz by 30 dB, passes 1 kHz, and chunked output equals one-shot', async () => {
+  const sine = (hz: number) => Array.from({ length: 4410 }, (_, index) => Math.round(Math.sin(2 * Math.PI * hz * index / 44100) * 10000));
+  const peak = (pcm: Buffer) => Math.max(...int16s(pcm).slice(400, -400).map(Math.abs));
+  assert.ok(20 * Math.log10(peak(speechPcm(monoWav(44100, sine(15000)), 12000)) / 10000) < -30);
+  assert.ok(Math.abs(20 * Math.log10(peak(speechPcm(monoWav(44100, sine(1000)), 12000)) / 10000)) < 1);
+  const samples = sine(5000).map((value, index) => value + (index % 7) * 300);
+  const pcm = Buffer.from(new Int16Array(samples).buffer);
+  const cuts = [0, 1, 7, 1001, 1002, 3333, pcm.length];
+  const chunks = cuts.slice(1).map((end, index) => pcm.subarray(cuts[index], end));
+  const audio = new PmAudio('https://example.com', 'test', 'alloy', async () => sseResponse(chunks), 'squall', 44100, 12000);
+  const got: Buffer[] = [];
+  for await (const part of audio.speakStream('hello', new AbortController().signal)) got.push(part);
+  assert.deepEqual(int16s(Buffer.concat(got)), int16s(speechPcm(monoWav(44100, samples), 12000)));
+  assert.equal(loadConfig({ DISCORD_BOT_TOKEN: 'test', LLM_API_KEY: 'test', VOICE_LOWPASS_HZ: '12000' }).voice?.lowpassHz, 12000);
+  assert.throws(() => loadConfig({ DISCORD_BOT_TOKEN: 'test', LLM_API_KEY: 'test', VOICE_LOWPASS_HZ: '50' }), /VOICE_LOWPASS_HZ/);
+});
