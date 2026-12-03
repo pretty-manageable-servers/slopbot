@@ -7,7 +7,7 @@ import { UncertainActionError } from "./tools.js";
 import { UserLimitError, type UserLimiter } from "./user-limiter.js";
 
 export interface Job {
-  id: string; message: Message; status: "pending" | "running" | "ready" | "sending" | "done" | "failed" | "blocked" | "cancelled";
+  id: string; message: Message; status: "pending" | "running" | "ready" | "sending" | "done" | "failed" | "blocked" | "cancelled" | "steered";
   reply: Reply | null; attempts: number; error: string | null;
 }
 export interface QueueStore {
@@ -20,7 +20,10 @@ export interface QueueStore {
   finishJob(id: string): void | Promise<void>;
   retryLater(id: string, at: number): void | Promise<void>;
   failJob(id: string, error: string, blocked: boolean): void | Promise<void>;
-  hasPendingOther(server: string, channel: string, messageId: string): boolean | Promise<boolean>;
+  /** Claims the pending jobs of one author behind a running request, so the running agent takes their messages as steering. Returns them in order. */
+  steerJobs(server: string, channel: string, author: string, requestMessageId: string): Message[] | Promise<Message[]>;
+  /** Puts steered jobs back in the queue (the run that took them ended without answering). Cancelled ones stay cancelled. */
+  unsteerJobs(server: string, ids: readonly string[]): void | Promise<void>;
   jobs(server: string, channel: string): Job[] | Promise<Job[]>;
   retryJob(server: string, channel: string, id: string): boolean | Promise<boolean>;
   /** Marks a pending, ready, running or sending job as cancelled. True when it changed. */
