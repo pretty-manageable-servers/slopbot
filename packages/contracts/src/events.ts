@@ -37,7 +37,7 @@ export const EngineEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pro.status"), turn, run, phase: z.enum(["working", "drafting", "judging", "wrapping_up"]),
     helpersRunning: z.number().int().nonnegative(), drafts: z.number().int().nonnegative(),
     // Live-only extras, all optional so older senders stay valid.
-    startedAt: z.number().optional(), round: z.number().int().nonnegative().optional(), summary: z.string().max(500).optional(),
+    draftsDone: z.number().int().nonnegative().optional(), startedAt: z.number().optional(), round: z.number().int().nonnegative().optional(), summary: z.string().max(500).optional(),
     now: z.string().max(300).optional(), recent: z.array(z.string().max(200)).max(10).optional() }),
   z.object({ type: z.literal("turn.end"), turn, status: z.enum(["done", "failed", "interrupted"]) }),
   z.object({ type: z.literal("message.upsert"), message: ChatMessage }),

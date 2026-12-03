@@ -26,7 +26,7 @@ export type TurnPart = TextPart | ThinkingPart | ToolPart;
 
 export interface ProStatus {
   readonly phase: "working" | "drafting" | "judging" | "wrapping_up"; readonly helpersRunning: number; readonly drafts: number;
-  readonly startedAt?: number; readonly round?: number; readonly summary?: string; readonly now?: string; readonly recent?: readonly string[];
+  readonly draftsDone?: number; readonly startedAt?: number; readonly round?: number; readonly summary?: string; readonly now?: string; readonly recent?: readonly string[];
 }
 
 export interface TurnView {
@@ -77,7 +77,7 @@ export function reduceTurn(view: TurnView | undefined, event: EngineEvent, at?: 
       const { startedAt, round, summary } = base.pro ?? {};
       const pro: ProStatus = { ...(startedAt !== undefined ? { startedAt } : {}), ...(round !== undefined ? { round } : {}), ...(summary ? { summary } : {}),
         phase: event.phase, helpersRunning: event.helpersRunning, drafts: event.drafts,
-        ...(event.startedAt !== undefined ? { startedAt: event.startedAt } : {}), ...(event.round !== undefined ? { round: event.round } : {}), ...(event.summary ? { summary: event.summary } : {}),
+        ...(event.draftsDone !== undefined ? { draftsDone: event.draftsDone } : {}), ...(event.startedAt !== undefined ? { startedAt: event.startedAt } : {}), ...(event.round !== undefined ? { round: event.round } : {}), ...(event.summary ? { summary: event.summary } : {}),
         ...(event.now ? { now: event.now } : {}), ...(event.recent ? { recent: event.recent } : {}) };
       // The lead's streamed answer is the first draft, once the drafting phase starts.
       return { ...base, pro, ...(event.phase === "drafting" ? { parts: labelLeadDraft(base.parts) } : {}) };

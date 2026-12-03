@@ -179,11 +179,11 @@ export function elapsedText(ms: number): string {
  * while drafting and judging. `summary` is the lead's reasoning in one line and `step` the current step. A status without
  * the live fields gives the older "Pro thinking · 3 drafts" line.
  */
-export function proLine({ phase, helpersRunning, drafts, startedAt, round, summary, now }: ProStatus, at = Date.now()): { title: string; phase: string; summary?: string; step?: string } {
+export function proLine({ phase, helpersRunning, drafts, draftsDone, startedAt, round, summary, now }: ProStatus, at = Date.now()): { title: string; phase: string; summary?: string; step?: string } {
   const live = startedAt !== undefined;
   const elapsed = live ? elapsedText(at - startedAt) : undefined;
   const working = live ? [elapsed, round ? `round ${round}` : undefined].filter(Boolean).join(" · ") : `Working · ${helpersRunning} ${helpersRunning === 1 ? "helper" : "helpers"}`;
-  const label = { working, drafting: `Drafting · ${drafts} drafts`, judging: "Judging", wrapping_up: "Wrapping up" }[phase];
+  const label = { working, drafting: draftsDone === undefined ? `Drafting · ${drafts} drafts` : `Drafting · ${draftsDone} of ${drafts} drafts`, judging: "Judging", wrapping_up: "Wrapping up" }[phase];
   const phaseText = live && phase !== "working" ? `${elapsed} · ${label}` : label;
   const showing = phase === "working" || phase === "wrapping_up";
   return { title: live ? "Pro thinking" : `Pro thinking · ${drafts} ${drafts === 1 ? "draft" : "drafts"}`, phase: phaseText,

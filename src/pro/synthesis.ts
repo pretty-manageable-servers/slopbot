@@ -39,8 +39,8 @@ export function createProServices(deps: { llm: LLM; usage?: UsageMeter | undefin
   }
 
   /** Live only, like the lead loop's status events. */
-  function status(input: { message: Message; runId: string }, phase: ProPhase): void {
-    publishModelEvent(input.message, input.runId, { kind: "pro_status", payload: { phase, helpersRunning: 0, drafts: PRO_DRAFTS } });
+  function status(input: { message: Message; runId: string }, phase: ProPhase, draftsDone?: number): void {
+    publishModelEvent(input.message, input.runId, { kind: "pro_status", payload: { phase, helpersRunning: 0, drafts: PRO_DRAFTS, ...(draftsDone !== undefined ? { draftsDone } : {}) } });
   }
 
   return {
@@ -49,9 +49,11 @@ export function createProServices(deps: { llm: LLM; usage?: UsageMeter | undefin
       const { tools: _tools, ...prompt } = input.prompt;
       // Past the usage limit no more drafts or judge run; the lead text is the answer.
       if ((await usage?.overLimit(attribution(message))) === true) return leadText;
-      status(input, "drafting");
+      // The lead's answer is the first draft. Each other draft counts when its call ends.
+      let done = 1;
+      status(input, "drafting", done);
       const draftPrompt: Prompt = { ...prompt, purpose: "draft" };
-      const results = await Promise.allSettled(Array.from({ length: PRO_DRAFTS - 1 }, () => call(message, draftPrompt, signal)));
+      const results = await Promise.allSettled(Array.from({ length: PRO_DRAFTS - 1 }, () => call(message, draftPrompt, signal).finally(() => status(input, "drafting", ++done))));
       if (signal.aborted) throw new HarnessInterrupted("Request interrupted during drafts");
       const drafts = [leadText, ...results.flatMap(result => result.status === "fulfilled" && result.value.trim() ? [result.value] : [])];
       if (drafts.length < 2) return leadText;

@@ -82,6 +82,8 @@ export type ProPhase = "working" | "drafting" | "judging" | "wrapping_up";
 /** The live progress of a Pro run. Only the first three fields are always set. Live only: it is never stored. */
 export interface ProStatusPayload {
   readonly phase: ProPhase; readonly helpersRunning: number; readonly drafts: number;
+  /** While drafting: how many of `drafts` are finished. */
+  readonly draftsDone?: number;
   /** When the run started, in ms since the epoch. */
   readonly startedAt?: number;
   /** The lead's model round, counted from 1. */

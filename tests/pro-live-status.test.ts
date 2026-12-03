@@ -113,7 +113,7 @@ test("proStatusLine renders every field", () => {
 });
 
 test("proStatusLine shows the phase while drafting and judging", () => {
-  assert.equal(proStatusLine({ phase: "drafting", helpersRunning: 0, drafts: 3, startedAt: 0 }, 5_000), "**Pro thinking** · 5s · Drafting · 3 drafts");
+  assert.equal(proStatusLine({ phase: "drafting", helpersRunning: 0, drafts: 3, draftsDone: 2, startedAt: 0 }, 5_000), "**Pro thinking** · 5s · Drafting · 2 of 3 drafts");
   assert.equal(proStatusLine({ phase: "judging", helpersRunning: 0, drafts: 3, startedAt: 0, summary: "old" }, 65_000), "**Pro thinking** · 1m 5s · Judging");
 });
 

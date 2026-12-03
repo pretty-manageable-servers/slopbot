@@ -214,8 +214,8 @@ describe("Pro progress", () => {
   test("a live Pro status gives elapsed time, round, summary and step, and keeps them through drafting", () => {
     const working = foldEvents([...started, { type: "pro.status", turn: "m1", run: "r1", phase: "working", helpersRunning: 0, drafts: 0, startedAt: 1_000, round: 14, summary: "Comparing two cache designs", now: 'shell: "pnpm test"', recent: ["read 3 files"] }]);
     expect(proLine(proProgress(working)!, 1_000 + 372_000)).toEqual({ title: "Pro thinking", phase: "6m 12s · round 14", summary: "Comparing two cache designs", step: 'shell: "pnpm test"' });
-    const drafting = foldEvents([{ type: "pro.status", turn: "m1", run: "r1", phase: "drafting", helpersRunning: 0, drafts: 3 }], working);
-    expect(proLine(proProgress(drafting)!, 1_000 + 400_000)).toEqual({ title: "Pro thinking", phase: "6m 40s · Drafting · 3 drafts" });
+    const drafting = foldEvents([{ type: "pro.status", turn: "m1", run: "r1", phase: "drafting", helpersRunning: 0, drafts: 3, draftsDone: 2 }], working);
+    expect(proLine(proProgress(drafting)!, 1_000 + 400_000)).toEqual({ title: "Pro thinking", phase: "6m 40s · Drafting · 2 of 3 drafts" });
   });
   test("a turn without Pro has no progress line", () => {
     expect(proProgress(foldEvents(started))).toBeUndefined();

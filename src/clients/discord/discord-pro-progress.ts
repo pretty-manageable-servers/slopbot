@@ -2,7 +2,7 @@ import { logError } from "../../errors.js";
 
 interface StatusMessage { edit(content: string): Promise<unknown>; }
 export interface ProStatus {
-  phase: "working" | "drafting" | "judging" | "wrapping_up"; helpersRunning: number; drafts: number;
+  phase: "working" | "drafting" | "judging" | "wrapping_up"; helpersRunning: number; drafts: number; draftsDone?: number | undefined;
   startedAt?: number | undefined; round?: number | undefined; summary?: string | undefined; now?: string | undefined; recent?: readonly string[] | undefined;
 }
 /** One status message edit at most this often. */
@@ -39,7 +39,7 @@ export function proStatusLine(status: ProStatus, now = Date.now()): string {
   const elapsed = status.startedAt === undefined ? undefined : elapsedText(now - status.startedAt);
   const helpers = status.helpersRunning > 0 ? `${status.helpersRunning} helper${status.helpersRunning === 1 ? "" : "s"}` : undefined;
   let head: string[];
-  if (status.phase === "drafting") head = ["Drafting", `${status.drafts} drafts`];
+  if (status.phase === "drafting") head = ["Drafting", status.draftsDone === undefined ? `${status.drafts} drafts` : `${status.draftsDone} of ${status.drafts} drafts`];
   else if (status.phase === "working" && status.startedAt !== undefined) head = status.round ? [`round ${status.round}`] : [];
   else if (status.phase === "working") head = [`${status.drafts} drafts`, PHASES.working, ...helpers ? [helpers] : []];
   else head = [PHASES[status.phase]];
