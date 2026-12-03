@@ -59,7 +59,7 @@ test("the summary is charged to the user at rate 1, not the Pro rate", async () 
   const { live, recorded } = setup(() => line("ok"));
   live.observe(reasoning("a"));
   await live.summarize();
-  assert.deepEqual(recorded, [{ server: "s", user: "a", rate: 1 }]);
+  assert.deepEqual(recorded, [{ server: "s", user: "a", rate: 1, run: "m" }]);
 });
 
 test("a bot message is not charged", async () => {
