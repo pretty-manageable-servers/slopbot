@@ -107,3 +107,16 @@ test("a Pro run that fails after an auto-reset leaves no tally behind", async t 
   assert.equal(await banked(limiter, "5h"), 0);
   assert.deepEqual(usage.takeAutoResets(attribution(message(true))), []);
 });
+
+test("a run upgraded by pro_enable that fails after an auto-reset leaves no tally behind", async t => {
+  const { store, limiter, usage } = world(t, { fiveHour: LIMIT, week: 0 });
+  await store.grantResets("global", "a", "5h", 1);
+  const llm = new ScriptLLM((_prompt, call) => { if (call === 0) return [toolCall]; throw new Error("model down"); });
+  const app = new Application(store, llm, base, undefined, {
+    usage,
+    tools: { schemas: () => [], catalog: () => "", execute: async () => { await limiter.record("a", LIMIT, Date.now()); return { text: "Pro mode is on.", proUpgrade: true }; } },
+  } as never);
+  await assert.rejects(app.handle(message(false)));
+  assert.equal(await banked(limiter, "5h"), 0);
+  assert.deepEqual(usage.takeAutoResets(attribution(message(true))), []);
+});
