@@ -1,6 +1,6 @@
 import type { EngineEnvelope, EngineEvent } from "@slopbot/contracts";
 import { describe, expect, test } from "vitest";
-import { STOPPED_KIND, WAKE_KIND, applyEngineEvent, chatMessages, emptyChat, loadTurns, pendingSend, repliesOf, runTurnsOf, toKitMessage, unloadedReplies, withLoadedTurns, withPending, type BotMessage, type ChatState } from "./events";
+import { STOPPED_KIND, WAKE_KIND, applyEngineEvent, chatMessages, emptyChat, loadTurns, pendingSend, proLine, proProgress, repliesOf, runTurnsOf, toKitMessage, unloadedReplies, withLoadedTurns, withPending, type BotMessage, type ChatState } from "./events";
 
 const conversation = { server: "s1", channel: "c1" };
 let seq = 0;
@@ -200,5 +200,18 @@ describe("Bud wake prompts", () => {
 
   test("a message the user typed is a normal user message", () => {
     expect(toKitMessage(message({ id: "chat-1", text: "Trigger: timer" }), "c1")).toMatchObject({ role: "user", parts: [{ type: "text" }] });
+  });
+});
+
+describe("Pro progress", () => {
+  const started: EngineEvent[] = [{ type: "turn.start", turn: "m1" }, { type: "round.start", turn: "m1", run: "r1" }];
+  test("a streaming Pro turn gives the progress line, which goes away at the turn end", () => {
+    const state = foldEvents([...started, { type: "pro.status", turn: "m1", run: "r1", phase: "working", helpersRunning: 2, drafts: 3 }]);
+    const status = proProgress(state);
+    expect(status && proLine(status)).toEqual({ title: "Pro thinking · 3 drafts", phase: "Working · 2 helpers" });
+    expect(proProgress(foldEvents([{ type: "turn.end", turn: "m1", status: "done" }], state))).toBeUndefined();
+  });
+  test("a turn without Pro has no progress line", () => {
+    expect(proProgress(foldEvents(started))).toBeUndefined();
   });
 });

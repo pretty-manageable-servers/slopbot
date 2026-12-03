@@ -117,7 +117,7 @@ export const api = {
   moveChat: (id: string, project: string | null) => call<ChatSummary>("PATCH", `${chat(id)}/project`, { project }),
   messages: (id: string, limit = 50) => call<{ messages: unknown[]; hasMore: boolean; streamId: number }>("GET", `${chat(id)}/messages?limit=${limit}`),
   send: (id: string, text: string, images: string[] = [], files: string[] = []) => call<{ id: string }>("POST", `${chat(id)}/messages`, { text, images, files }),
-  update: (id: string, change: { title?: string; effort?: string }) => call<unknown>("PATCH", chat(id), change),
+  update: (id: string, change: { title?: string; effort?: string; pro?: boolean }) => call<unknown>("PATCH", chat(id), change),
   remove: (id: string) => call<unknown>("DELETE", chat(id)),
   uploadImage: (id: string, file: File) => upload<ChatImage>(`${chat(id)}/images`, file),
   uploadFile: (id: string, file: File) => upload<ChatFile>(`${chat(id)}/files`, file),

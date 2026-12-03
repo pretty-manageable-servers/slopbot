@@ -33,6 +33,8 @@ export const EngineEvent = z.discriminatedUnion("type", [
     result: z.string().max(500).optional(),       // MAX_RESULT_CHARS, src/web-transcripts.ts
     reason: z.string().max(2000).optional(), code: z.string().optional(),
     parent: CallId.optional(), durationMs: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("pro.status"), turn, run, phase: z.enum(["working", "drafting", "judging", "wrapping_up"]),
+    helpersRunning: z.number().int().nonnegative(), drafts: z.number().int().nonnegative() }),
   z.object({ type: z.literal("turn.end"), turn, status: z.enum(["done", "failed", "interrupted"]) }),
   z.object({ type: z.literal("message.upsert"), message: ChatMessage }),
   z.object({ type: z.literal("message.delete"), id: z.string() }),
