@@ -77,6 +77,7 @@ export class PersonalServer {
       reply: (message, text, id, activity, ui) => gatewayFor(message.channel).reply(message, text, id, activity, ui),
       createTaskThread: () => web().createTaskThread(),
       typing: channel => gatewayFor(channel).typing(channel),
+      replySaved: message => { if (!isDirectMessageChannel(message.channel)) web().replySaved(message); },
       react: async (message, emoji) => { await gatewayFor(message.channel).react?.(message, emoji); },
     };
     this.ports = {

@@ -637,6 +637,9 @@ export class DiscordServer implements ChatGateway {
     if (target.guildId !== message.server || target.author.id === this.client.user?.id) return;
     await requestTimings.wait("Discord reaction", () => target.react(emoji));
   }
+  replySaved(message: Message): void {
+    if (isPrivateChannel(message.channel) && !isDirectMessageChannel(message.channel)) this.chatGateway.replySaved(message);
+  }
   async reply(message: Message, text: string, deliveryId?: string, activity: readonly ToolActivity[] = [], ui?: UiDocument): Promise<readonly Message[]> {
     if (isPrivateChannel(message.channel) && !isDirectMessageChannel(message.channel)) return this.chatGateway.reply(message, text, deliveryId, activity, ui);
     requestTimings.begin(message, true);

@@ -84,10 +84,16 @@ test("a reply in a personal-space web chat gets a model title", async t => {
   } };
   const usage = createUsageMeter(config, store);
   const titles = new ChatTitles(store, llm as never, usage);
+  const saved: string[] = [];
+  let titled: Promise<void> = Promise.resolve();
   const personal = new PersonalServer({
     config, store, llm: llm as never, usage, access: new ChannelAccess({ facts: async () => undefined }),
     team: { canEdit: async () => false } as never, directory: { isMember: async () => false, canManage: async () => false } as unknown as Directory,
-    chatReplied: message => titles.replied(message),
+    chatReplied: async message => {
+      saved.push(...(await store.recentChannelMessages(PERSONAL_SERVER, chat, 10)).map(m => m.text));
+      titled = titles.replied(message);
+      await titled;
+    },
   });
   t.after(async () => { await personal.stop(); store.close(); });
   await store.insertWebChat({ id: "abc", server: PERSONAL_SERVER, owner: user, title: "hello", created: 1, updated: 1, deleted: false, storageServer: null, titleSource: "auto" });
@@ -97,8 +103,9 @@ test("a reply in a personal-space web chat gets a model title", async t => {
   await store.ingest({ ...ask, isBot: false, authorName: "Alice" });
   await personal.workspace.submit(ask);
   await personal.workspace.worker.idle();
-  for (let i = 0; i < 50 && (await store.webChat("abc"))?.titleSource === "auto"; i++) await new Promise(resolve => setImmediate(resolve));
+  await titled;
   const row = await store.webChat("abc");
+  assert.ok(saved.includes("Hello from the engine."), "the hook fires after the reply is in the store");
   assert.equal(row?.title, "Greeting chat");
   assert.equal(row?.titleSource, "model");
 });
