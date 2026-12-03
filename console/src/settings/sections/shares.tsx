@@ -57,6 +57,7 @@ export default function Section() {
       actions={activeShares(shares).length > 0 && <Button size="sm" variant="danger" isDisabled={revokeAll.isPending} onPress={askRevokeAll}>Revoke all</Button>}
     >
       <DataTable
+        phoneLayout="cards"
         aria-label="Share links"
         rows={shares}
         rowKey={(share) => share.id}

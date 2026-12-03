@@ -94,6 +94,7 @@ function UserTable({ list, onPage, onOpen }: { list: ListState; onPage: (offset:
     <>
       <div className={query.isPlaceholderData ? "opacity-60 transition-opacity" : ""}>
         <DataTable
+          phoneLayout="cards"
           aria-label="Users"
           rows={page.users}
           rowKey={(row) => row.user.id}
@@ -181,6 +182,7 @@ function UserBody({ view, canEdit }: { view: UserDetail; canEdit: boolean }) {
       <OverrideGroup view={view} canEdit={canEdit} write={write} />
       <SettingsGroup title="Lifetime totals" description="All usage by this user, per server and model.">
         <DataTable
+          phoneLayout="cards"
           aria-label="Lifetime totals"
           rows={view.totals}
           rowKey={(total) => `${total.server}/${total.model}`}
