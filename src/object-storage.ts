@@ -148,8 +148,9 @@ export function readHint(file: Pick<StoredFile, 'path' | 'contentType'>, path: s
   const target = `'${path.replaceAll("'", "'\\''")}'`;
   const name = file.path.toLowerCase(), type = file.contentType.toLowerCase();
   if (type.includes('pdf') || name.endsWith('.pdf')) return `pdftotext -layout ${target} - | rg ...`;
-  if (/\.(docx|odt|epub|rtf)$/.test(name) || type.includes('wordprocessingml') || type.includes('opendocument') || type.includes('epub')) return `pandoc -t plain ${target} | rg ...`;
-  return `rg ... ${target} (or cat ${target})`;
+  if (/\.xlsx$/.test(name) || type.includes('spreadsheetml')) return `python3 -c 'import sys, pandas as pd; [print(f"## {n}", d.to_string(), sep="\\n") for n, d in pd.read_excel(sys.argv[1], sheet_name=None).items()]' ${target}`;
+  if (/\.(docx|odt|epub|rtf)$/.test(name) || type.includes('wordprocessingml') || type.includes('opendocument.text') || type.includes('epub')) return `pandoc -t plain ${target} | rg ...`;
+  return `rg ... ${target} (or cat ${target}; run file ${target} first if it may be binary)`;
 }
 /** read of a document: copies the bytes into the task sandbox for shell tools instead of asking a model. Images are inspected instead. */
 export async function readIntoSandbox(services: Pick<StorageServices, 'store' | 'provider' | 'profile'>, context: ToolContext, file: Pick<StoredFile, 'path' | 'contentType'>, bytes: Uint8Array, requested?: unknown): Promise<string> {
