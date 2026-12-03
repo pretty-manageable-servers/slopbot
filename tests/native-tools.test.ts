@@ -134,16 +134,14 @@ test('unexpected tool exceptions are redacted, sent to the model and replayed af
   assert.equal(reads, 1);
 });
 
-test('three failed tool rounds disable tools and still let the model give a final answer', async t => {
+test('three failed tool rounds do not end the run; the model still gives its answer', async t => {
   const store = new SQLiteStore(); t.after(() => store.close());
   let requests = 0, reads = 0;
   const llm = new ChatCompletionsLLM(options, async (_url, init) => {
     requests++;
     const body = JSON.parse(String(init?.body));
     if (requests <= 3) return callResponse(`call_${requests}`, {});
-    assert.ok(!body.tools?.length);
     assert.equal(body.messages.filter((item: any) => item.role === 'tool').length, 3);
-    assert.match(body.messages.at(-1).content, /three consecutive failed tool rounds/);
     return response([{index:0,delta:{content:'The service is still unavailable after three attempts.'},finish_reason:'stop'}]);
   });
   const app = new Application(store,llm,{allowedChannels:[{server:'s',channel:'c'}]},undefined,{tools:{catalog:()=>'',schemas:()=>[],execute:async()=>{reads++;return {text:'Service unavailable',status:'failed'};}}});

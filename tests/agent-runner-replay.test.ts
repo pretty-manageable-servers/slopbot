@@ -69,7 +69,7 @@ const scripts: Script[] = [
   { name: 'one tool', rounds: [{ calls: ['read'] }, { text: 'one tool done' }], tool: ok },
   { name: 'two tools in one batch', rounds: [{ calls: ['read', 'list'] }, { text: 'two tools done' }], tool: async name => `result of ${name}` },
   { name: 'a failing tool', rounds: [{ calls: ['read', 'broken'] }, { text: 'explained the failure' }], tool: async name => { if (name === 'broken') throw new ToolError('broken tool', 'failed'); return 'ok'; } },
-  { name: 'three failing rounds', rounds: [{ calls: ['broken'] }, { calls: ['broken'] }, { calls: ['broken'] }, { calls: ['broken'] }, { text: 'gave up' }], tool: async () => { throw new ToolError('always broken', 'failed'); } },
+  { name: 'failing rounds do not stop the run', rounds: [{ calls: ['broken'] }, { calls: ['broken'] }, { calls: ['broken'] }, { calls: ['broken'] }, { text: 'gave up' }], tool: async () => { throw new ToolError('always broken', 'failed'); } },
   { name: 'interrupt during a tool', rounds: [{ calls: ['slow'] }, { text: 'unreachable' }], tool: (_name, signal) => new Promise<string>(resolve => { signal?.addEventListener('abort', () => resolve('late result'), { once: true }); }) },
 ];
 

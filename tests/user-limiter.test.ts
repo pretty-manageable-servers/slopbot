@@ -64,6 +64,20 @@ test("0 means no limit for that window, and spend is still shown", async () => {
   store.close();
 });
 
+test("overLimit is true from 100% of a window limit, before the grace", async () => {
+  const store = new SQLiteStore(), limits = limiter(store, 100, 0, 10);
+  await limits.record("u", 99, 0);
+  assert.equal(await limits.overLimit("u", 1), false);
+  await limits.record("u", 1, 1);
+  assert.equal(await limits.overLimit("u", 2), true);
+  assert.equal(await limits.overGrace("u", 2), false);
+  store.close();
+  const open = new SQLiteStore(), none = limiter(open, 0, 0);
+  await none.record("u", 10 * DOLLAR, 0);
+  assert.equal(await none.overLimit("u", 1), false);
+  open.close();
+});
+
 test("grace allows a run to pass its limit, and stops tools past limit times (1 + grace)", async () => {
   const store = new SQLiteStore(), limits = limiter(store, 100, 0, 10);
   await limits.record("u", 100, 0);

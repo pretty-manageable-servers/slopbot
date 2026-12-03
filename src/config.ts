@@ -46,7 +46,6 @@ export interface Config {
   conversationEventsMaxRows: number;
   contextTokens: number;
   outputTokens: number;
-  checkpointTokens: number;
   maxToolRounds: number;
   userLimit5hCostMicros: number;
   userLimitWeekCostMicros: number;
@@ -98,7 +97,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const outputTokens = integer("OUTPUT_TOKENS", limits?.output ?? DEFAULT_OUTPUT_TOKENS, 100000, 128);
   if (limits && contextTokens > limits.context) throw new Error(`CONTEXT_TOKENS exceeds ${model} context window of ${limits.context}`);
   if (limits && outputTokens > limits.output) throw new Error(`OUTPUT_TOKENS exceeds ${model} maximum output of ${limits.output}`);
-  const checkpointTokens = integer("CHECKPOINT_TOKENS", 2048, 100000, 128);
   if (outputTokens >= contextTokens) throw new Error("OUTPUT_TOKENS must leave room within CONTEXT_TOKENS for input");
   const url = new URL(baseUrl);
   if (!["https:", "http:"].includes(url.protocol)) throw new Error("LLM_BASE_URL must be an HTTP URL");
@@ -161,7 +159,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     embeddingModel: env.EMBEDDING_MODEL ?? "llama.cpp/embeddinggemma-2",
     contextTokens,
     outputTokens,
-    checkpointTokens,
     maxToolRounds: integer("MAX_TOOL_ROUNDS", DEFAULT_MAX_TOOL_ROUNDS, 1000, 1),
     historyWindowDays: integer("HISTORY_WINDOW_DAYS", 7, 3650, 1),
     conversationEventsRetentionDays: integer("CONVERSATION_EVENTS_RETENTION_DAYS", 14, 3650, 1),

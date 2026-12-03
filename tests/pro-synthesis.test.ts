@@ -28,10 +28,10 @@ class ScriptLlm implements LLM {
   }
 }
 
-async function run(llm: ScriptLlm, leadText = "draft one") {
+async function run(llm: ScriptLlm, leadText = "draft one", over = false) {
   const store = new SQLiteStore();
   const rates: (number | undefined)[] = [];
-  const usage = { record: async (who: { rate?: number } | undefined) => { rates.push(who?.rate); } } as unknown as UsageMeter;
+  const usage = { overLimit: async () => over, record: async (who: { rate?: number } | undefined) => { rates.push(who?.rate); } } as unknown as UsageMeter;
   await store.startRun("lead", message, prompt);
   const text = await createProServices({ llm, usage, store }).finish({ message, prompt, leadText, runId: "lead", signal: new AbortController().signal });
   store.close();
@@ -44,6 +44,13 @@ test("three drafts then judge", async () => {
   assert.equal(text, "final answer");
   assert.deepEqual(llm.prompts.map(p => p.purpose), ["draft", "draft", "judge"]);
   assert.equal(llm.prompts.length, PRO_DRAFTS);
+});
+
+test("drafts skipped over the limit", async () => {
+  const llm = new ScriptLlm();
+  const { text } = await run(llm, "draft one", true);
+  assert.equal(text, "draft one");
+  assert.equal(llm.prompts.length, 0);
 });
 
 test("lead text is draft 1", async () => {

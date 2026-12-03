@@ -183,7 +183,7 @@ test('a chat change during a working checkpoint drops the checkpoint and the run
     if (reads < 8) yield { kind: 'tool_call', payload: [{ id: `call_${reads + 1}`, name: 'lookup', arguments: { step: reads + 1 } }] };
     else yield { kind: 'text', payload: { text: 'Finished all eight reads.' } };
   } };
-  const policy = { allowedChannels: [{ server: 's', channel: 'c' }], maxInputChars: 8000, maxOutputTokens: 1024, checkpointTokens: 1024 };
+  const policy = { allowedChannels: [{ server: 's', channel: 'c' }], maxInputChars: 8000, maxOutputTokens: 1024 };
   const services = { harness: store, tools: { catalog: () => '', schemas: () => [lookup], execute: async () => { reads++; return { text: `Read ${reads} completed. ` + 'x'.repeat(4000) }; } } };
   const reply = await new Application(store, llm, policy, undefined, services).handle(request);
   assert.equal(reply?.text, 'Finished all eight reads.'); assert.equal(reads, 8); assert.ok(checkpoints >= 1);

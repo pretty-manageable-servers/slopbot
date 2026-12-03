@@ -67,7 +67,7 @@ export function helperTool(registry: ToolRegistry, deps: HelperDeps): ToolDefini
       const stopReason = async (): Promise<string | undefined> => {
         if (signal.aborted) return parentSignal?.aborted ? "stopped" : "time limit reached";
         if (now() >= deadline) return "time limit reached";
-        if (await deps.usage?.overGrace(who)) return "usage limit reached";
+        if (await deps.usage?.overLimit(who)) return "usage limit reached";
         return undefined;
       };
       const report = async (activity: ToolActivity) => { try { await context.invocation?.onActivity?.({ ...activity, parentId: activity.parentId ?? context.operationId }); } catch { /* display only */ } };

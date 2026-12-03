@@ -49,6 +49,11 @@ export class UsageMeter {
     }
   }
 
+  /** True when the payer has reached the limit (before grace). Bot work has no payer. */
+  async overLimit(who: Attribution | undefined): Promise<boolean> {
+    return who ? this.limiter.overLimit(who.user) : false;
+  }
+
   /** True when the payer is past the grace limit. Bot work has no payer, so it is never stopped here. */
   async overGrace(who: Attribution | undefined): Promise<boolean> {
     return who ? this.limiter.overGrace(who.user) : false;

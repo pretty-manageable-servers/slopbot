@@ -47,6 +47,8 @@ export function createProServices(deps: { llm: LLM; usage?: UsageMeter | undefin
     async finish(input) {
       const { message, leadText, signal } = input;
       const { tools: _tools, ...prompt } = input.prompt;
+      // Past the usage limit no more drafts or judge run; the lead text is the answer.
+      if ((await usage?.overLimit(attribution(message))) === true) return leadText;
       status(input, "drafting");
       const draftPrompt: Prompt = { ...prompt, purpose: "draft" };
       const results = await Promise.allSettled(Array.from({ length: PRO_DRAFTS - 1 }, () => call(message, draftPrompt, signal)));
