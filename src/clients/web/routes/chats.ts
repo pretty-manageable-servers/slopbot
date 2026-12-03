@@ -15,7 +15,7 @@ const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
 /** Caps the JSON body of a write. A message has no character limit, so this only stops abuse. */
 const JSON_MAX_BYTES = 4 * 1024 * 1024;
 const record = z.record(z.string(), z.unknown());
-const patchBody = z.object({ effort: z.unknown().optional(), title: z.unknown().optional() });
+const patchBody = z.object({ effort: z.unknown().optional(), pro: z.unknown().optional(), title: z.unknown().optional() });
 const createBody = z.object({ server: z.unknown().optional(), project: z.string().regex(PROJECT_ID, 'Invalid project.').optional() });
 const projectBody = z.object({ project: z.string().regex(PROJECT_ID, 'Invalid project.').nullable() });
 const sendBody = z.object({ text: z.unknown().optional(), images: z.unknown().optional(), files: z.unknown().optional() });
@@ -77,7 +77,8 @@ export function chatRoutes(service: WebChatService): ChatRoutes {
   app.patch('/:id', async c => {
     const input = patchBody.parse(looseBody(c.get('body'))), id = c.req.param('id');
     if ('effort' in input) await service.setEffort(userOf(c), id, input.effort);
-    if ('title' in input || !('effort' in input)) await service.rename(userOf(c), id, input.title);
+    if ('pro' in input) await service.setPro(userOf(c), id, input.pro);
+    if ('title' in input || !('effort' in input || 'pro' in input)) await service.rename(userOf(c), id, input.title);
     return json(200, { ok: true });
   });
   // Puts the chat in a project, or out of it with null. A malformed ID is 400; an unknown or another owner's project is 404.
