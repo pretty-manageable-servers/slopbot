@@ -256,6 +256,8 @@ export function withPending(messages: Message[], pending: PendingSend | undefine
   if (after.some((m) => m.role === "assistant")) return { messages, done: true };
   const shown = [...messages];
   if (!after.some((m) => m.role === "user")) shown.push(pending.user);
+  // Sent while a reply streams: the running reply may take this message as steering, so it gets no thinking row of its own.
+  if (messages.slice(0, pending.from).some((m) => m.role === "assistant" && m.status === "streaming")) return { messages: shown, done: false };
   shown.push(pending.stopped
     ? { id: "pending:reply", parentId: pending.user.id, role: "assistant", status: "stopped", parts: [stoppedPart("pending")], createdAt: pending.user.createdAt }
     : { id: "pending:reply", parentId: pending.user.id, role: "assistant", status: "streaming", parts: [], createdAt: pending.user.createdAt });

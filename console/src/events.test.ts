@@ -163,6 +163,13 @@ describe("withPending", () => {
     expect(shown.done).toBe(false);
   });
 
+  test("a message sent while a reply streams shows no thinking row of its own", () => {
+    const state = foldEvents([{ type: "message.upsert", message: request }, { type: "round.start", turn: "m1", run: "r1" }]);
+    const running = chatMessages(state);
+    const later = pendingSend("more", [], running.length);
+    expect(roles(withPending(running, later))).toEqual([...running.map((m) => `${m.id}:${m.status}`), "pending:user:done"]);
+  });
+
   test("is done once the reply starts", () => {
     const state = foldEvents([
       { type: "message.upsert", message: request },

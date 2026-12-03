@@ -252,6 +252,7 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
         />
       }
       composer={{
+        sendWhileBusy: true,
         isDisabled: paused.isDisabled,
         placeholder: messages.length ? "Reply to Slopbot…" : "How can I help you today?",
         value: draft,

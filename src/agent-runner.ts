@@ -407,7 +407,7 @@ export class AgentRunner {
       // A queued message of the same user is part of this run. The model answers it in its final reply, and it gets no job of its own.
       if (this.services.steering && !message.isBot) {
         for (const item of await this.services.steering.claim(message)) {
-          steered.push(item); sources.push(item.id);
+          steered.push(item); sources.add(item.id);
           const text = authoredSourceText(item);
           const files = (item.attachments ?? []).map(file => `[Attachment ${file.name}, type ${file.contentType ?? "unknown"}: ${file.url}]`);
           notes.push({ role: "user", contextOnly: true, sourceIds: [item.id], content: ["The user sent a new message while you were working. Take it into account and adjust; answer it in your final reply:", text, ...files].filter(Boolean).join("\n") });
