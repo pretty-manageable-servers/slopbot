@@ -61,6 +61,7 @@ import { decisionThresholds } from '../participation-history.js';
 import { TaskWorker } from "../queue.js";
 import { UserLimiter } from "../user-limiter.js";
 import { type UsageMeter } from "../usage-meter.js";
+import { createProServices } from "../pro/synthesis.js";
 import { registerUsageTool } from "../usage-tools.js";
 import { configuredChannels, registerServerTools } from "../server-tools.js";
 import { Inbox } from "../inbox.js";
@@ -271,7 +272,7 @@ export class EngineWorkspace implements Workspace {
       recentMessages: savedLimit("reply_context", config.replyContextMessages, 100),
       maxContextTokens: config.contextTokens, maxInputChars: config.contextTokens,
       maxOutputTokens: config.outputTokens, checkpointTokens: config.checkpointTokens, maxToolRounds: config.maxToolRounds,
-    }, store, { usage, onToolActivity: async (message, activity) => { if (this.bot.accepts(message.server, message.channel)) publishTool(message, activity); }, presentation: discordPresentation, ...(sandboxPrompt ? { sandboxPrompt } : {}), profiles: store, harness: store, images: imageSource, ...(hasUserInstructions(store) ? { instructions: store } : {}), ...(projectStore ? { projects: projectStore } : {}), tools: {
+    }, store, { usage, pro: createProServices({ llm, usage, store }), onToolActivity: async (message, activity) => { if (this.bot.accepts(message.server, message.channel)) publishTool(message, activity); }, presentation: discordPresentation, ...(sandboxPrompt ? { sandboxPrompt } : {}), profiles: store, harness: store, images: imageSource, ...(hasUserInstructions(store) ? { instructions: store } : {}), ...(projectStore ? { projects: projectStore } : {}), tools: {
       catalog: message => this.tools.catalog(message), schemas: message => this.tools.schemas(message), suggest: message => this.tools.suggest(message),
       execute: (message, call, id, version, invocation) => this.bot.executeTool(message, call, id, version, invocation),
       snapshot: () => {
