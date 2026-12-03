@@ -18,6 +18,13 @@ export function buildStopCommand(): SlashCommandBuilder {
   return new SlashCommandBuilder().setName("stop").setDescription("Stop the Slopbot response in this channel");
 }
 
+/** The top-level /pro command. Runs one prompt as a Pro message in this channel. */
+export function buildProCommand(): SlashCommandBuilder {
+  const command = new SlashCommandBuilder().setName("pro").setDescription("Ask Slopbot in Pro mode: thinks longer, uses helpers, checks 3 drafts. Uses 2x usage.");
+  command.addStringOption(option => option.setName("prompt").setDescription("What to ask Slopbot").setRequired(true).setMaxLength(4000));
+  return command;
+}
+
 /** The right-click message commands under Apps that Slopbot answers in the channel. Each name maps to the request that Slopbot gets. */
 export const MESSAGE_APPS: Record<string, string> = {
   "Summarize": "Summarize this message. If it starts a discussion, summarize the discussion too.",
