@@ -6,9 +6,3 @@
 
 /* The kit sets a menu's header and shortcuts in its "subtle" color, which is under 4.5:1 on the dark popover. */
 [role="menu"] header, [role="menu"] kbd { color: var(--chat-muted); }
-
-/* The kit's ModelPicker gives its popover `w-72`, which beats the bottom sheet's `w-full`, so on phones the sheet is
- * 288px wide and stuck to the left. Unlayered, so it wins over the utility. Drop it once the kit stops passing w-72 to the sheet. */
-@media (max-width: 767.98px) {
-  .rounded-t-chat-lg.w-72 { width: 100%; }
-}
