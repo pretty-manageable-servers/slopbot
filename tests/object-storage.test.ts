@@ -16,7 +16,7 @@ function setup() {
   };
   const storage = new UserFileStorage(store, provider), registry = new ToolRegistry(store, async () => true);
   let lastInspect: { key: string; path: string} | undefined, inspections = 0, sends = 0, allowed = true, downloads = 0, invocation = 0;
-  const source = { ...message, id: 'attachment', attachments: [{ name: 'image.bin', url: 'https://cdn.discordapp.com/attachment', contentType: 'application/octet-stream' }] };
+  const source = { ...message, id: 'attachment', attachments: [{ name: 'image.png', url: 'https://cdn.discordapp.com/attachment', contentType: 'image/png' }] };
   const binary = new Uint8Array([0, 255, 128, 10]);
   const services = {
     storage, authorize: async () => { if (!allowed) throw new ToolError('Channel disabled'); },
@@ -174,9 +174,38 @@ test('read inspects a message attachment by message_id and attachment without a 
   for (const args of [{ action: 'read', message_id: 'attachment', attachment: 0, question: 'Summarize' }, { action: 'read', question: 'Summarize' }]) {
     const result = await f.call(args);
     assert.match(result.text, /Inspected: Summarize/);
-    assert.deepEqual(f.lastInspect(), { key: '', path: 'image.bin' });
+    assert.deepEqual(f.lastInspect(), { key: '', path: 'image.png' });
   }
   assert.equal(f.objects.size, 0);
   await assert.rejects(f.call({ action: 'read', message_id: 'attachment', attachment: 3 }), /No attachment found/);
   await assert.rejects(f.call({ action: 'read', path: 'a/../b' }), /relative storage path/);
+});
+
+test('read copies documents into the sandbox without calling a model, and images are still inspected', async t => {
+  const f = setup(); t.after(() => f.store.close());
+  const writes: { path: string; bytes: unknown }[] = [];
+  const session = { id: 'sandbox', run: async () => ({ stdout: '', stderr: '', exitCode: 0 }), read: async () => '', readBytes: async () => new Uint8Array(), write: async (path: string, bytes: unknown) => { writes.push({ path, bytes }); }, renew: async () => {}, close: async () => {} };
+  const provider = { defaultTemplate: 'base', create: async () => session, connect: async () => session } as unknown as SandboxProvider;
+  const document = { ...f.source, attachments: [{ name: 'report.pdf', url: 'https://cdn.discordapp.com/report', contentType: 'application/pdf' }] };
+  const registry = new ToolRegistry(f.store, async () => true);
+  registry.register(objectStorageTool({ ...f.services, resolveAttachment: async () => document, store: f.store, provider, profile: { home: '/home/user' } as never }));
+  await registry.invokeResult(message, 'file_store', { action: 'save_attachment', path: 'docs/report.pdf' }, 'save-pdf', 'agent');
+  const stored = await registry.invokeResult(message, 'file_store', { action: 'read', path: 'docs/report.pdf', question: 'Summarize' }, 'read-stored', 'agent');
+  assert.match(stored.text, /Copied docs\/report\.pdf to \/home\/user\/report\.pdf \(4 bytes\).*pdftotext -layout \/home\/user\/report\.pdf/);
+  const attached = await registry.invokeResult(message, 'file_store', { action: 'read', sandbox_path: '/tmp/in.pdf' }, 'read-attachment', 'agent');
+  assert.match(attached.text, /Copied report\.pdf to \/tmp\/in\.pdf.*pdftotext/);
+  assert.deepEqual(writes.map(write => write.path), ['/home/user/report.pdf', '/tmp/in.pdf']);
+  assert.deepEqual(writes[1]!.bytes, f.binary);
+  assert.equal(f.counts().inspections, 0);
+  assert.equal(f.objects.size, 1);
+  assert.match((await f.call({ action: 'read', question: 'What is it?' })).text, /Inspected: What is it/);
+  assert.equal(f.counts().inspections, 1);
+});
+
+test('read of a document without a sandbox says documents cannot be read', async t => {
+  const f = setup(); t.after(() => f.store.close());
+  f.source.attachments[0] = { name: 'report.pdf', url: 'https://cdn.discordapp.com/report', contentType: 'application/pdf' };
+  await f.call({ action: 'save_attachment', path: 'docs/report.pdf' });
+  await assert.rejects(f.call({ action: 'read', path: 'docs/report.pdf' }), /sandbox is not available here, so documents cannot be read/);
+  assert.equal(f.counts().inspections, 0);
 });

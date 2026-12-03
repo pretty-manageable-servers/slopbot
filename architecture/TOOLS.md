@@ -123,7 +123,7 @@ Tool execution errors are saved as failed results and returned to the model with
 
 ## Persistent files and ownership scopes
 
-`file_store` uses one operator-configured S3 bucket and the existing app-record store. `storage_scope` chooses the directory independently of `scope:mine/public`, which filters listings. All scopes support `save_attachment`, `write`, `save_sandbox`, `to_sandbox`, `list`, `info`, `read`, `link`, `send`, `copy`, `publish`, `unpublish`, and `delete`. `copy` accepts `destination_scope`, defaulting to the source scope.
+`file_store` uses one operator-configured S3 bucket and the existing app-record store. `storage_scope` chooses the directory independently of `scope:mine/public`, which filters listings. All scopes support `save_attachment`, `write`, `save_sandbox`, `to_sandbox`, `list`, `info`, `read`, `link`, `send`, `copy`, `publish`, `unpublish`, and `delete`. `copy` accepts `destination_scope`, defaulting to the source scope. `read` inspects an image with the vision model and a `question`. Any other file, stored or a message attachment (read without `path`, never stored), is copied into the task sandbox with the `to_sandbox` rules (`sandbox_path` optional, default the file name in the sandbox home) and the result names the path and a shell command to read it (`pdftotext`, `pandoc`, `rg`). No model call is made for documents. Without a sandbox provider, `read` of a document fails with a ToolError.
 
 | storage_scope | Directory | Read access | Mutation control |
 | --- | --- | --- | --- |
