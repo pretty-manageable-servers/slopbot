@@ -59,6 +59,8 @@ export function ChatPage({ id }: { id?: string }) {
   // finishes, so a pick in that time goes to this chat, not only to the draft.
   const madeId = useRef<string | null>(null);
   const draftRef = useRef(draftEffort);
+  const [draftPro, setDraftPro] = useState(false);
+  const draftProRef = useRef(draftPro);
   // Leaving a chat for a new one: picks there are for the next chat.
   useEffect(() => {
     if (!id) madeId.current = null;
@@ -114,6 +116,7 @@ export function ChatPage({ id }: { id?: string }) {
     madeId.current = made;
     // The ref, not the state: the pick can change while the chat is made.
     if (draftRef.current !== "medium") await api.update(made, { effort: draftRef.current }).catch(() => {});
+    if (draftProRef.current) await api.update(made, { pro: true }).catch(() => {});
     refresh();
     return made;
   };
@@ -132,6 +135,17 @@ export function ChatPage({ id }: { id?: string }) {
     api.update(chatId, { effort }).catch(refresh);
   };
 
+  const setPro = (pro: boolean) => {
+    if (!id) {
+      draftProRef.current = pro;
+      setDraftPro(pro);
+    }
+    const chatId = id ?? madeId.current;
+    if (!chatId) return;
+    client.setQueryData(chatsQuery.queryKey, (list) => list?.map((c) => (c.id === chatId ? { ...c, pro } : c)));
+    api.update(chatId, { pro }).catch(refresh);
+  };
+
   // A pick in the chip moves the chat. A chat not made yet takes the pick as its project, when it is made.
   const moveTo = (next: string | null) => {
     if (!id) {
@@ -148,7 +162,7 @@ export function ChatPage({ id }: { id?: string }) {
   };
 
   return (
-    <Chat key={id ?? "new"} id={id} title={current?.title ?? ""} effort={id ? current?.effort ?? "medium" : draftEffort} onEffort={setEffort} onCreate={create} onSent={sent}
+    <Chat key={id ?? "new"} id={id} title={current?.title ?? ""} effort={id ? current?.effort ?? "medium" : draftEffort} onEffort={setEffort} pro={id ? current?.pro ?? false : draftPro} onPro={setPro} onCreate={create} onSent={sent}
       project={projects.find((p) => p.id === project) ?? null} projects={projects} onMove={moveTo} />
   );
 }

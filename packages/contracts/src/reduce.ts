@@ -21,10 +21,14 @@ export interface ThinkingPart { readonly kind: "thinking"; readonly text: string
 
 export type TurnPart = { readonly kind: "text"; readonly text: string } | ThinkingPart | ToolPart;
 
+export interface ProStatus { readonly phase: "working" | "drafting" | "judging" | "wrapping_up"; readonly helpersRunning: number; readonly drafts: number }
+
 export interface TurnView {
   readonly turn: string;
   readonly status: "streaming" | "done" | "failed" | "interrupted";
   readonly parts: readonly TurnPart[];
+  /** The latest Pro progress of a streaming turn. Cleared when the turn ends. */
+  readonly pro?: ProStatus;
 }
 
 /**
@@ -51,8 +55,12 @@ export function reduceTurn(view: TurnView | undefined, event: EngineEvent, at?: 
       return { ...base, parts: editTool(endThinking(base.parts, at), event.call, event.name, part => ({ ...part, inputText: part.inputText + event.text })) };
     case "tool.status":
       return { ...base, parts: editTool(endThinking(base.parts, at), event.call, event.name, part => toolStatusPart(part, event)) };
-    case "turn.end":
-      return { ...base, status: event.status, parts: endThinking(base.parts, at) };
+    case "pro.status":
+      return { ...base, pro: { phase: event.phase, helpersRunning: event.helpersRunning, drafts: event.drafts } };
+    case "turn.end": {
+      const { pro: _pro, ...rest } = base;
+      return { ...rest, status: event.status, parts: endThinking(base.parts, at) };
+    }
   }
 }
 

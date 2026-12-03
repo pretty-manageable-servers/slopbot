@@ -167,7 +167,7 @@ export function publishRunStart(message: Message, runId: string): void {
   engineEvents.publish({ server: message.server, channel: message.channel }, { type: "round.start", turn: message.id, run: runId });
 }
 
-/** Called by EventJournal for each model event. Only text and thinking are shown live. */
+/** Called by EventJournal for each model event. Text, thinking, tool input and Pro status are shown live. */
 export function publishModelEvent(message: Message, runId: string, event: ModelEvent): void {
   const conversation = { server: message.server, channel: message.channel };
   if (event.kind === "text") {
@@ -181,6 +181,11 @@ export function publishModelEvent(message: Message, runId: string, event: ModelE
     if (text) {
       engineEvents.publish(conversation, { type: "thinking.delta", turn: message.id, run: runId, text });
     }
+    return;
+  }
+  if (event.kind === "pro_status") {
+    const { phase, helpersRunning, drafts } = event.payload;
+    engineEvents.publish(conversation, { type: "pro.status", turn: message.id, run: runId, phase, helpersRunning, drafts });
     return;
   }
   if (event.kind === "tool_input") {

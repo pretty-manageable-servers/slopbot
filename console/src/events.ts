@@ -2,7 +2,7 @@
 // shared reduceTurn from the live events or from the saved ones (/turns/:turn/events). The kit message is made from
 // that view in one place (turnParts), so a reply looks the same live and loaded. A saved reply (message.upsert)
 // replaces its turn's live message and keeps the turn's thinking and tool parts before its text.
-import { reduceTurn, type EngineEnvelope, type EngineEvent, type TimedEngineEvent, type TurnView } from "@slopbot/contracts";
+import { reduceTurn, type EngineEnvelope, type EngineEvent, type ProStatus, type TimedEngineEvent, type TurnView } from "@slopbot/contracts";
 import { parsePartialJson, type Message, type Part, type ToolCallPart } from "agentic-ui-kit/core";
 
 /** One saved message as the bot sends it (the message of a message.upsert event). */
@@ -152,6 +152,16 @@ export function chatMessages(state: ChatState): Message[] {
   const started = new Set(Object.values(state.runs));
   const live = Object.values(state.live).filter((view) => started.has(view.turn) && !claimed.has(view.turn) && (view.status !== "done" || view.parts.length > 0));
   return [...saved, ...live.map(liveMessage)];
+}
+
+/** The Pro progress of the live turn that is still working, if any. */
+export const proProgress = (state: ChatState): ProStatus | undefined =>
+  Object.values(state.live).find((view) => view.status === "streaming" && view.pro)?.pro;
+
+/** The progress line of a Pro run: "Pro thinking · 3 drafts" and the phase. */
+export function proLine({ phase, helpersRunning, drafts }: ProStatus): { title: string; phase: string } {
+  const label = { working: `Working · ${helpersRunning} ${helpersRunning === 1 ? "helper" : "helpers"}`, drafting: "Drafting", judging: "Judging", wrapping_up: "Wrapping up" }[phase];
+  return { title: `Pro thinking · ${drafts} ${drafts === 1 ? "draft" : "drafts"}`, phase: label };
 }
 
 /** Applies one engine event. Returns the same state when the event changes nothing. */

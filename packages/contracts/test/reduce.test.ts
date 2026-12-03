@@ -85,3 +85,15 @@ test("with event times, a thinking part gets its time when the next part starts 
   // Without times, as before: no start and no duration.
   assert.deepEqual(reduceAll(timed.map(([event]) => event))!.parts[0], { kind: "thinking", text: "Let me look." });
 });
+
+test("pro.status keeps the latest status and the turn end clears it", () => {
+  const events: EngineEvent[] = [
+    { type: "turn.start", turn },
+    { type: "pro.status", turn, run, phase: "working", helpersRunning: 2, drafts: 3 },
+    { type: "pro.status", turn, run, phase: "drafting", helpersRunning: 0, drafts: 3 },
+  ];
+  assert.deepEqual(reduceAll(events)?.pro, { phase: "drafting", helpersRunning: 0, drafts: 3 });
+  const ended = reduceAll([...events, { type: "turn.end", turn, status: "done" }]);
+  assert.equal(ended?.pro, undefined);
+  assert.equal(ended?.status, "done");
+});
