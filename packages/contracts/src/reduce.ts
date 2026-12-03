@@ -12,6 +12,7 @@ export interface ToolPart {
   readonly inputText: string;
   readonly input?: unknown;
   readonly result?: string;
+  readonly results?: readonly { readonly title: string; readonly url: string }[];
   readonly reason?: string;
   readonly code?: string;
   readonly parent?: string;
@@ -131,6 +132,7 @@ function toolStatusPart(part: ToolPart, event: ToolStatusEvent): ToolPart {
     status: event.status,
     ...(event.input !== undefined ? { input: event.input } : {}),
     ...(event.result !== undefined ? { result: event.result } : {}),
+    ...(event.results !== undefined ? { results: event.results } : {}),
     ...(event.reason !== undefined ? { reason: event.reason } : {}),
     ...(event.code !== undefined ? { code: event.code } : {}),
     ...(event.parent !== undefined ? { parent: event.parent } : {}),

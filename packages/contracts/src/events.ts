@@ -32,6 +32,8 @@ export const EngineEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tool.status"), turn, call: CallId, name: z.string(), status: ToolStatus,
     input: z.unknown().optional(),                // full arguments, never cut to 300 characters
     result: z.string().max(500).optional(),       // MAX_RESULT_CHARS, src/web-transcripts.ts
+    // Result links of a completed call (web_search hits), for the web view. src/tool-activity.ts resultLinks.
+    results: z.array(z.object({ title: z.string().max(200), url: z.string().max(2000) })).max(10).optional(),
     reason: z.string().max(2000).optional(), code: z.string().optional(),
     parent: CallId.optional(), durationMs: z.number().int().nonnegative().optional() }),
   z.object({ type: z.literal("pro.status"), turn, run, phase: z.enum(["working", "drafting", "judging", "wrapping_up"]),

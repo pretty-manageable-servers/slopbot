@@ -95,6 +95,18 @@ describe("a turn as kit messages", () => {
   });
 });
 
+describe("web search results", () => {
+  test("a completed web_search lists its result links; one with none gives the kit no data", () => {
+    const results = [{ title: "Trial", url: "https://example.org/a" }];
+    const state = foldEvents([
+      { type: "round.start", turn: "m1", run: "r1" },
+      { type: "tool.status", turn: "m1", call: "a", name: "web_search", status: "completed", input: { query: "x" }, results },
+      { type: "tool.status", turn: "m1", call: "b", name: "web_search", status: "completed", input: { query: "y" } },
+    ]);
+    expect(toolCalls(chatMessages(state)).map((p) => p.data)).toEqual([{ results }, undefined]);
+  });
+});
+
 describe("loading a reply", () => {
   test("a page that joined mid-turn loads the whole turn once the reply is saved", async () => {
     const joined = foldEvents(turn.slice(2, 5));

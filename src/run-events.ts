@@ -227,6 +227,7 @@ export function publishTool(message: Message, activity: ToolActivity): void {
     ...(activity.code !== undefined ? { code: activity.code } : {}),
     ...(activity.parentId !== undefined ? { parent: callOfActivity.get(activity.parentId) ?? activity.parentId } : {}),
     ...(activity.durationMs !== undefined ? { durationMs: activity.durationMs } : {}),
+    ...(activity.results?.length ? { results: [...activity.results] } : {}),
   });
 }
 
