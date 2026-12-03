@@ -5,7 +5,7 @@ import { SQLiteStore } from "../src/adapters/sqlite.js";
 import { ByteTokenCounter } from "../src/context.js";
 import type { LLM } from "../src/ports.js";
 import type { Message, Prompt } from "../src/domain.js";
-import { DEFAULT_INSTRUCTIONS } from "../src/agent-runner.js";
+import { DEFAULT_INSTRUCTIONS } from "../src/prompt-template.js";
 const LEAN = DEFAULT_INSTRUCTIONS.replace(" {{features}}", ""); // the budgets below were tuned for the prompt without the feature list
 
 const message = (id: string): Message => ({ id, server: "s", channel: "t", taskId: "t", author: id === "1" ? "alice" : "bob", text: `constraint ${id}: ` + "a".repeat(480) });

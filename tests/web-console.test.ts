@@ -9,7 +9,7 @@ import { ToolError } from '../src/tools.js';
 import { WebKeySecrets } from '../src/web-keys.js';
 import { SQLiteStore } from '../src/adapters/sqlite.js';
 import { AdminInputError, AdminPanel, pageItems, serverPage, type UserDetailView, type UsersPageView } from '../src/admin-panel.js';
-import { DEFAULT_INSTRUCTIONS } from '../src/agent-runner.js';
+import { DEFAULT_INSTRUCTIONS } from '../src/prompt-template.js';
 import { TeamAdmins, type TeamSnapshot } from '../src/team-admins.js';
 import { USER_LIMIT_OVERRIDES_SETTING, UserLimiter } from '../src/user-limiter.js';
 import type { KnownUserRow, UserTokenTotalRow } from '../src/ports.js';
