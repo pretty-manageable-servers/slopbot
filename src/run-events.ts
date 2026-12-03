@@ -185,8 +185,9 @@ export function publishModelEvent(message: Message, runId: string, event: ModelE
     return;
   }
   if (event.kind === "pro_status") {
-    const { phase, helpersRunning, drafts } = event.payload;
-    engineEvents.publish(conversation, { type: "pro.status", turn: message.id, run: runId, phase, helpersRunning, drafts });
+    const { phase, helpersRunning, drafts, startedAt, round, summary, now, recent } = event.payload;
+    engineEvents.publish(conversation, { type: "pro.status", turn: message.id, run: runId, phase, helpersRunning, drafts,
+      ...(startedAt !== undefined ? { startedAt } : {}), ...(round !== undefined ? { round } : {}), ...(summary ? { summary } : {}), ...(now ? { now } : {}), ...(recent?.length ? { recent: [...recent] } : {}) });
     return;
   }
   if (event.kind === "tool_input") {

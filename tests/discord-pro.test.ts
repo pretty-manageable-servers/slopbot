@@ -77,7 +77,7 @@ test('progress message posted on first pro status', async t => {
   t.after(() => { f.adapter['unlistenTools'](); f.store.close(); });
   engineEvents.publish({ server: guild, channel }, status('working', 2));
   await settle();
-  assert.deepEqual(f.sent.map(item => item.content), ['Pro thinking · 3 drafts · Working · 2 helpers']);
+  assert.deepEqual(f.sent.map(item => item.content), ['**Pro thinking** · 3 drafts · Working · 2 helpers']);
 });
 
 test('progress edits are throttled to 3 seconds and keep the latest', async t => {
@@ -92,7 +92,7 @@ test('progress edits are throttled to 3 seconds and keep the latest', async t =>
   assert.deepEqual(f.edits, []);
   t.mock.timers.tick(3000);
   await settle();
-  assert.deepEqual(f.edits, ['Pro thinking · 3 drafts · Judging']);
+  assert.deepEqual(f.edits, ['**Pro thinking** · Judging']);
 });
 
 test('progress message ends as done', async t => {

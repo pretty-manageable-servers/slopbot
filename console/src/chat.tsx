@@ -273,7 +273,7 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
         above: (
           <>
             {stopping && <p role="status" className="mb-2 px-1 text-sm text-muted">Stopping…</p>}
-            {progress && <p role="status" className="mb-2 px-1 text-sm text-muted"><span className="font-medium text-chat-fg">{progress.title}</span> · {progress.phase}</p>}
+            {progress && <p role="status" className="mb-2 px-1 text-sm text-muted"><span className="font-medium text-chat-fg">{progress.title}</span> · {progress.phase}{progress.summary && <span className="block truncate">{progress.summary}</span>}{progress.step && <span className="block truncate text-xs">Now: {progress.step}</span>}</p>}
             {paused.above}
             {ask !== undefined && (
               <div role="alert" className="mb-2 rounded-chat-sm bg-chat-warning-bg px-3 py-2 text-sm text-chat-fg">

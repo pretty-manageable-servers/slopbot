@@ -8,6 +8,7 @@ import type { Message, ModelEvent, Prompt } from "../src/domain.js";
 import type { LLM } from "../src/ports.js";
 import type { ToolCall } from "../src/tools.js";
 import type { UsageMeter } from "../src/usage-meter.js";
+import { engineEvents } from "../src/engine/event-log.js";
 import { PRO_MAX_PARALLEL_HELPERS, PRO_TIME_LIMIT_MS } from "../src/generation-policy.js";
 
 const base: Policy = { allowedChannels: [{ server: "s", channel: "c" }] };
@@ -215,4 +216,20 @@ test("stop signal ends a pro run", async t => {
   assert.equal(await app.interrupt("s", "m"), true);
   assert.equal(await pending, "stopped");
   assert.equal(wrapUpPrompts(llm).length, 0);
+});
+
+test("pro status events carry the round and the step labels", async t => {
+  const statuses: Array<{ round?: number | undefined; now?: string | undefined; recent?: string[] | undefined; startedAt?: number | undefined }> = [];
+  const stop = engineEvents.listen(envelope => { if (envelope.event.type === "pro.status") statuses.push(envelope.event); });
+  t.after(stop);
+  const llm = new ScriptLLM((_p, call) => call < 2 ? [toolCalls(["read"], call)] : text("done"));
+  const { app, store } = setup(t, llm);
+  engineEvents.attach(store);
+  t.after(() => engineEvents.attach(undefined as never));
+  await app.handle(message(true));
+  await engineEvents.idle();
+  assert.deepEqual([...new Set(statuses.map(item => item.round))], [1, 2, 3]);
+  assert.ok(statuses.every(item => typeof item.startedAt === "number"));
+  assert.ok(statuses.some(item => item.now === "read"));
+  assert.deepEqual(statuses.at(-1)?.recent, ["read 2 files"]);
 });

@@ -166,10 +166,28 @@ export function chatMessages(state: ChatState): Message[] {
 export const proProgress = (state: ChatState): ProStatus | undefined =>
   Object.values(state.live).find((view) => view.status === "streaming" && view.pro)?.pro;
 
-/** The progress line of a Pro run: "Pro thinking · 3 drafts" and the phase. */
-export function proLine({ phase, helpersRunning, drafts }: ProStatus): { title: string; phase: string } {
-  const label = { working: `Working · ${helpersRunning} ${helpersRunning === 1 ? "helper" : "helpers"}`, drafting: "Drafting", judging: "Judging", wrapping_up: "Wrapping up" }[phase];
-  return { title: `Pro thinking · ${drafts} ${drafts === 1 ? "draft" : "drafts"}`, phase: label };
+/** "6m 12s", "1h 03m", "45s". */
+export function elapsedText(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600), minutes = Math.floor((total % 3600) / 60), seconds = total % 60;
+  if (hours) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  return minutes ? `${minutes}m ${seconds}s` : `${seconds}s`;
+}
+
+/**
+ * The progress line of a Pro run. `title` and `phase` make the first line: "Pro thinking" and "6m 12s · round 14", or the phase
+ * while drafting and judging. `summary` is the lead's reasoning in one line and `step` the current step. A status without
+ * the live fields gives the older "Pro thinking · 3 drafts" line.
+ */
+export function proLine({ phase, helpersRunning, drafts, startedAt, round, summary, now }: ProStatus, at = Date.now()): { title: string; phase: string; summary?: string; step?: string } {
+  const live = startedAt !== undefined;
+  const elapsed = live ? elapsedText(at - startedAt) : undefined;
+  const working = live ? [elapsed, round ? `round ${round}` : undefined].filter(Boolean).join(" · ") : `Working · ${helpersRunning} ${helpersRunning === 1 ? "helper" : "helpers"}`;
+  const label = { working, drafting: `Drafting · ${drafts} drafts`, judging: "Judging", wrapping_up: "Wrapping up" }[phase];
+  const phaseText = live && phase !== "working" ? `${elapsed} · ${label}` : label;
+  const showing = phase === "working" || phase === "wrapping_up";
+  return { title: live ? "Pro thinking" : `Pro thinking · ${drafts} ${drafts === 1 ? "draft" : "drafts"}`, phase: phaseText,
+    ...(showing && summary ? { summary } : {}), ...(showing && now ? { step: now } : {}) };
 }
 
 /** Applies one engine event. Returns the same state when the event changes nothing. */
