@@ -44,6 +44,12 @@ test('queued_message_of_the_same_user_steers_the_run', async t => {
   // The model sees the whole text once, not the 200 character line.
   assert.match(result.bodies[1]!, /sent a new message while you were working[\s\S]*Keep it short and friendly\./);
   assert.ok(!result.bodies[1]!.includes('new message from'));
+  // Once the reply is linked (as bot.send does), the transcript marks the steered message as used by the reply run.
+  const sent: Message = {server:'s',channel:'c',id:'reply',author:'slopbot',isBot:true,text:'Done.',timestamp:2,addressed:false};
+  await store.ingest(sent);
+  await store.linkOutput(sent, result.reply!.runId, 'request');
+  await store.linkOutput(sent, result.reply!.runId, 'later');
+  assert.deepEqual(await store.usedSourceIds('s', 'c', ['later']), ['later']);
   // The steered job is not run again.
   await store.finishJob(result.job.id);
   assert.equal(await store.claimJob('s'), undefined);
