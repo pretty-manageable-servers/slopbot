@@ -67,6 +67,7 @@ function ServerList({ search, onSearch, offset, onOffset, onOpen }: {
       <SearchField aria-label="Find a server" value={search} onChange={onSearch} placeholder="Server name" maxLength={100} autoComplete="off" className="mb-2" />
       {error ? <SectionNote>{error.message}</SectionNote> : !data ? <SectionNote>Loading…</SectionNote> : (
         <DataTable
+          phoneLayout="cards"
           aria-label="Servers"
           rows={data.servers}
           rowKey={(s) => s.id}
@@ -150,6 +151,7 @@ function ServerDetail({ server, canEdit, onBack }: { server: AdminServer; canEdi
       <SettingsGroup title="Web transcripts" description="Per channel. Off by default. Discord permissions still decide who can see a transcript.">
         {channels.error ? <SectionNote>{channels.error.message}</SectionNote> : !channels.data ? <SectionNote>Loading…</SectionNote> : (
           <DataTable
+            phoneLayout="cards"
             aria-label="Channels"
             rows={channels.data.channels}
             rowKey={(c) => c.id}
