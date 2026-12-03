@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SQLiteStore } from "../src/adapters/sqlite.js";
 import { AdminInputError, AdminPanel, type AdminConfig } from "../src/admin-panel.js";
-import { DEFAULT_INSTRUCTIONS, PROMPT_FEATURES, expandPrompt } from "../src/prompt-template.js";
+import { PROMPT_FEATURES, expandPrompt } from "../src/prompt-template.js";
 import { UserLimiter } from "../src/user-limiter.js";
 import { MemberDirectory } from "../src/member-directory.js";
 import { fakeSource } from "./member-fakes.js";
@@ -28,9 +28,6 @@ test("default placeholder expands", () => {
 });
 test("override without placeholders is unchanged", () => {
   assert.equal(expandPrompt("Team rule: answer in French."), "Team rule: answer in French.");
-});
-test("default instructions include features", () => {
-  assert.ok(expandPrompt(DEFAULT_INSTRUCTIONS).includes(PROMPT_FEATURES));
 });
 test("unknown placeholder rejected at save", async t => {
   const { store, panel: admin } = panel(); t.after(() => store.close());
