@@ -12,11 +12,12 @@ import { HarnessMachine, HarnessInterrupted, nextStep, type HarnessJournal, type
 import { ContextBuilder, type RunBudget } from "./context-builder.js";
 import { ReplyRenderer } from "./reply-renderer.js";
 import { randomUUID } from "node:crypto";
-import { parseEffort, type Effort, type Json, type Message, type Prompt, type PromptItem, type Reply } from "./domain.js";
+import { parseEffort, type Effort, type Json, type Message, type ModelEvent, type Prompt, type PromptItem, type Reply } from "./domain.js";
 import { loadTaskSeed, refListParts, resolveRefs, type SettingsPort } from "./transcript.js";
 import { linkRefs } from "./reply-refs.js";
 import type { AgentTurn, LLM, Store } from "./ports.js";
 import { fallbackCallId, publishModelEvent } from "./run-events.js";
+import { ProLiveStatus } from "./pro/live-status.js";
 import { instructionsApply, instructionsBlock, type UserInstructionsStore } from "./user-instructions.js";
 import { projectBlock, type ProjectStore } from "./projects.js";
 import type { Recall } from "./memory.js";
@@ -213,7 +214,7 @@ export class AgentRunner {
     return history;
   }
 
-  private async generate(message: Message, prompt: Prompt, runId: string, sources: readonly string[] = [message.id], budget: RunBudget = { counter: this.counter, inputLimit: this.inputLimit }): Promise<{ text: string; calls?: ToolCall[] }> {
+  private async generate(message: Message, prompt: Prompt, runId: string, sources: readonly string[] = [message.id], budget: RunBudget = { counter: this.counter, inputLimit: this.inputLimit }, observe?: (event: ModelEvent) => void): Promise<{ text: string; calls?: ToolCall[] }> {
     const schemaBudget = prompt.tools ? budget.counter.count([{ role: "system", content: JSON.stringify(prompt.tools) }]) : 0;
     const required = schemaBudget + budget.counter.count([...prompt.prefix, ...prompt.history, ...prompt.inputs]);
     if (required > budget.inputLimit) throw new RequestError("CONTEXT_BUDGET", `Model input requires ${required} estimated input units; budget ${budget.inputLimit}.`, "Reduce the request or increase CONTEXT_TOKENS while leaving room for OUTPUT_TOKENS.", { required, inputLimit: budget.inputLimit, schemaBudget, purpose: prompt.purpose ?? "reply" });
@@ -236,6 +237,7 @@ export class AgentRunner {
           firstOutput = true; requestTimings.firstOutput(message, performance.now() - modelStarted);
         }
         await journal.append(event);
+        observe?.(event);
         if (signal?.aborted) throw new HarnessInterrupted("Request interrupted; partial events are retained");
         if (event.kind === "text") chunks.push(event.payload.text);
         if (event.kind === "tool_call") nativeCalls = event.payload;
@@ -376,7 +378,9 @@ export class AgentRunner {
     let directAnswer: string | undefined;
     let ui: import('./ui/schema.js').UiDocument | undefined;
     const activity: ToolActivity[] = [];
+    let live: ProLiveStatus | undefined;
     const report = async (update: ToolActivity) => {
+      live?.tool(update);
       const existing = activity.findIndex(item => item.id === update.id);
       // A later status update keeps the fields it does not repeat, such as the code of a run_tools_code call.
       const event: ToolActivity = existing < 0 ? update : { ...activity[existing]!, ...update };
@@ -436,7 +440,14 @@ export class AgentRunner {
     let batchStart = 0;
     let deadline = Date.now() + PRO_TIME_LIMIT_MS;
     let liveRunId = "";
-    const proStatus = (phase: "working" | "wrapping_up", helpersRunning: number): void => { if (message.pro && liveRunId) publishModelEvent(message, liveRunId, { kind: "pro_status", payload: { phase, helpersRunning, drafts: 0 } }); };
+    // The live status of a Pro run: round, steps and a reasoning summary. It starts at once for a Pro message, or when a run upgrades.
+    const startLive = (): void => {
+      if (live || !message.pro) return;
+      live = new ProLiveStatus({ llm: this.llm, usage: this.services.usage, message: () => message, signal, active: () => this.active.has(JSON.stringify([message.server, message.id])),
+        publish: payload => { if (liveRunId) publishModelEvent(message, liveRunId, { kind: "pro_status", payload }); } });
+      live.start();
+    };
+    const proStatus = (phase: "working" | "wrapping_up", helpersRunning: number): void => { if (message.pro && liveRunId) { startLive(); live?.setPhase(phase, helpersRunning); } };
     const compactWorkingContext = async (latestBatchStart: number): Promise<void> => {
       const used = run.counter.count([...prefix, ...history, ...inputs, ...trace]);
       if (used <= Math.floor(inputLimit * 0.8) || nextStep(machine.state).kind === "hold") return;
@@ -593,6 +604,8 @@ export class AgentRunner {
       if (!held && !message.pro && run.counter.count([...prefix, ...history, ...inputs, ...trace]) > inputLimit) throw new RequestError("CONTEXT_BUDGET", "Context budget reached; original prompts and tool results are retained.", "Start a fresh request, or increase CONTEXT_TOKENS with enough room for OUTPUT_TOKENS.", { inputLimit: this.inputLimit });
       let runId = randomUUID();
       liveRunId = runId;
+      startLive();
+      live?.startRound(round + 1);
       // Read at each round, so a run cannot start new tools after the user passes the grace limit.
       const overGrace = (await this.services.usage?.overGrace(attribution(message))) === true;
       const toolsStopped = overGrace;
@@ -602,6 +615,7 @@ export class AgentRunner {
       const wrapUp = async (id: string): Promise<string> => {
         wrapped = true;
         proStatus("wrapping_up", 0);
+        live?.stop();
         // Past the grace nothing more runs: the fixed text ends the run without a model call.
         if ((await this.services.usage?.overGrace(attribution(message))) === true) {
           const fixed = "Usage limit reached during this request. No further tool calls were run.";
@@ -621,7 +635,7 @@ export class AgentRunner {
         }
         const { tools: _tools, maxOutputTokens: _cap, ...rest } = prompt;
         const wrapPrompt: Prompt = { ...rest, inputs: wrapInputs, purpose: "wrap_up" };
-        return (await this.generate(message, wrapPrompt, id, [...sources], run)).text;
+        return (await this.generate(message, wrapPrompt, id, [...sources], run, event => live?.observe(event))).text;
       };
       const retryLimitInput: PromptItem[] = toolsStopped ? [{ role: "user", contextOnly: true, content: "The usage limit for this requester was reached during this request. No further tools can run. Give the final answer from the recorded results. Do not claim success or request more tools." }] : [];
       const prompt: Prompt = { cacheScope: taskKey??JSON.stringify([message.server,message.channel,message.id]), prefixVersion: (this.policy.prefixVersion ?? "v3") + ":" + stableOperationId(JSON.stringify({ prefix, tools: modelTools ?? [] })), prefix, history, inputs: [...inputs, ...trace, ...retryLimitInput], ...(modelTools ? { tools: toolsStopped ? [] : modelTools } : {}), maxOutputTokens: this.outputLimit, purpose: "reply", ...this.effortFor(message) };
@@ -636,7 +650,7 @@ export class AgentRunner {
         await this.store.appendEvent(runId, 0, { kind: "text", payload: { text: fixedText } });
         text = fixedText;
       } else if (wrapNow) { text = await wrapUp(runId); fromModel = true; }
-      else { const generated = await this.generate(message, prompt, runId, [...sources], run); text = generated.text; generatedCalls = generated.calls; fromModel = true; }
+      else { const generated = await this.generate(message, prompt, runId, [...sources], run, event => live?.observe(event)); text = generated.text; generatedCalls = generated.calls; fromModel = true; }
       try {
         if (!this.accepts(message)) throw contextChangedError(message, await this.store.lastContextChange?.(message.server, message.channel), { expectedVersion: sourceVersion, actualVersion: await this.store.contextVersion(message.server, message.channel) });
         let calls = fixedAnswer === undefined && !wrapped ? generatedCalls ?? (fixedText !== undefined ? parseToolCalls(text) : undefined) : undefined;
@@ -663,6 +677,7 @@ export class AgentRunner {
         }
         if (signal.aborted) throw new HarnessInterrupted("Request interrupted before completion");
         if (nextStep(machine.state).kind === "stream") await step({ type: "StreamCompleted" });
+        live?.stop();
         if (message.pro && fromModel && !wrapped && this.services.pro) text = await this.services.pro.finish({ message, prompt, leadText: text, runId, signal });
         await this.store.complete(runId, taskKey, [...inputs, ...trace], text);
         // The stored run result keeps the model text. Only the reply shown to users gets the links.

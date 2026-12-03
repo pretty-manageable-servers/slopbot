@@ -79,9 +79,26 @@ export interface Prompt {
 
 export type ProPhase = "working" | "drafting" | "judging" | "wrapping_up";
 
+/** The live progress of a Pro run. Only the first three fields are always set. Live only: it is never stored. */
+export interface ProStatusPayload {
+  readonly phase: ProPhase; readonly helpersRunning: number; readonly drafts: number;
+  /** While drafting: how many of `drafts` are finished. */
+  readonly draftsDone?: number;
+  /** When the run started, in ms since the epoch. */
+  readonly startedAt?: number;
+  /** The lead's model round, counted from 1. */
+  readonly round?: number;
+  /** One line about the lead's reasoning, from a small model call. */
+  readonly summary?: string;
+  /** The step in progress, such as `shell: "pnpm test"`. */
+  readonly now?: string;
+  /** The last few finished steps, such as "read 3 files". */
+  readonly recent?: readonly string[];
+}
+
 export type ModelEvent =
   | { readonly kind: "text"; readonly payload: { readonly text: string } }
-  | { readonly kind: "pro_status"; readonly payload: { readonly phase: ProPhase; readonly helpersRunning: number; readonly drafts: number } }
+  | { readonly kind: "pro_status"; readonly payload: ProStatusPayload }
   /** Part of a native tool call's arguments while they stream. Only for the live web view; it is not journaled. */
   | { readonly kind: "tool_input"; readonly payload: { readonly index: number; readonly name: string; readonly text: string; readonly id?: string } }
   | { readonly kind: "reasoning" | "opaque" | "usage" | "tool_call"; readonly payload: Json };

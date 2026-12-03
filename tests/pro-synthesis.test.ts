@@ -118,3 +118,16 @@ test("drafts and judge are in the saved engine log with their purpose, and nothi
   assert.equal(events.filter(event => event.type === "text.delta").length, 3);
   assert.equal((await store.events("lead")).length, 0);
 });
+
+test("drafting status counts each finished draft, the lead's first", async t => {
+  const seen: unknown[] = [];
+  const stop = engineEvents.listen(envelope => { if (envelope.event.type === "pro.status" && envelope.event.phase === "drafting") seen.push(envelope.event.draftsDone); });
+  t.after(stop);
+  const store = new SQLiteStore();
+  engineEvents.attach(store);
+  t.after(() => { engineEvents.attach(undefined as never); store.close(); });
+  await store.startRun("lead", message, prompt);
+  await createProServices({ llm: new ScriptLlm(), store }).finish({ message, prompt, leadText: "draft one", runId: "lead", signal: new AbortController().signal });
+  await engineEvents.idle();
+  assert.deepEqual(seen, [1, 2, 3]);
+});
