@@ -17,8 +17,8 @@ export function DraftsFold({ drafts }: { drafts: Draft[] }) {
       {open && (
         <div className="rounded-chat-sm border border-divider p-2">
           <Tabs>
-            <TabList aria-label="Pro drafts">
-              {drafts.map((draft) => <Tab key={draft.label} id={draft.label}>{draft.label}</Tab>)}
+            <TabList aria-label="Pro drafts" className="data-[orientation=horizontal]:px-0">
+              {drafts.map((draft) => <Tab key={draft.label} id={draft.label} className="first:pl-0">{draft.label}</Tab>)}
             </TabList>
             {drafts.map((draft) => (
               <TabPanel key={draft.label} id={draft.label} className="max-h-80 overflow-y-auto pt-2 text-sm text-muted">
