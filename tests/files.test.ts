@@ -96,20 +96,29 @@ function pagedPdf(pages: number, size: number, marker: (page: number) => string)
   const xref = Buffer.byteLength(pdf);
   return Buffer.from(`${pdf}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
 }
-test('long documents are cut with an explicit notice and the rest is readable with from_char', async () => {
-  const pdf = pagedPdf(23, 3400, page => `MARKER-PAGE-${page}`);
-  const readers = defaultFileReaders();
-  const first = await readers.read('arch.pdf', 'application/pdf', pdf);
-  assert.match(first.text, /MARKER-PAGE-1\b/);
-  assert.doesNotMatch(first.text, /MARKER-PAGE-23\b/);
-  const notice = /\[Truncated: pages 1–(\d+) of 23 shown; characters 0–(\d+) of (\d+) shown\. Read the rest with from_char=(\d+)\.\]\s*$/.exec(first.text);
-  assert.ok(notice, first.text.slice(-200));
-  assert.ok(Number(notice[1]) < 23 && Number(notice[1]) > 11);
-  // Following the notice reaches the last page and says the document ends there.
-  const rest = await readers.read('arch.pdf', 'application/pdf', pdf, Number(notice[4]));
-  assert.match(rest.text, /MARKER-PAGE-23\b/);
-  assert.match(rest.text, /\[End: pages \d+–23 of 23 shown/);
-  assert.doesNotMatch(rest.text, /Read the rest/);
+test('a 23-page PDF reaches the inspection prompt whole', async t => {
+  const store = new SQLiteStore(); t.after(() => store.close());
+  const message = { id: 'request', server: 's', channel: 'c', author: 'a', text: 'summarize' };
+  await store.ingest(message);
+  let seen = '';
+  const llm: LLM = { outputTokenLimit: 32000, contextTokenLimit: 200000, async *stream(prompt) { seen = prompt.inputs[0]!.content; yield { kind: 'text', payload: { text: 'done' } }; } };
+  const context = { message, operationId: 'whole', isAdmin: false, source: 'agent' as const, toolName: 'file_store', arguments: {}, resource: null, assertActive: async () => {} };
+  assert.equal(await inspectFile({ store, llm }, context, 'arch.pdf', 'application/pdf', pagedPdf(23, 3400, page => `MARKER-PAGE-${page}`), 'Summarize'), 'done');
+  assert.match(seen, /-- page 23 of 23 --/); assert.match(seen, /MARKER-PAGE-23\b/); assert.doesNotMatch(seen, /Truncated/);
+});
+test('a document past the model context says to use the sandbox', async t => {
+  const store = new SQLiteStore(); t.after(() => store.close());
+  const message = { id: 'request', server: 's', channel: 'c', author: 'a', text: 'summarize' };
+  await store.ingest(message);
+  const llm: LLM = { outputTokenLimit: 1000, contextTokenLimit: 2000, async *stream() { yield { kind: 'text', payload: { text: 'unused' } }; } };
+  const context = { message, operationId: 'big', isAdmin: false, source: 'agent' as const, toolName: 'file_store', arguments: {}, resource: null, assertActive: async () => {} };
+  await assert.rejects(inspectFile({ store, llm }, context, 'big.txt', 'text/plain', strToU8('word '.repeat(2000)), 'Summarize'),
+    (error: unknown) => error instanceof ToolError && /to_sandbox/.test(error.message));
+});
+test('text past the extraction guard is refused, not cut', async () => {
+  await assert.rejects(defaultFileReaders(100).read('a.txt', 'text/plain', strToU8('x'.repeat(101))),
+    (error: unknown) => error instanceof ToolError && /to_sandbox/.test(error.message));
+  assert.equal((await defaultFileReaders(100).read('a.txt', 'text/plain', strToU8('x'.repeat(100)))).text.length, 100);
 });
 test('short documents come back without a notice', async () => {
   const value = await defaultFileReaders().read('a.txt', 'text/plain', strToU8('short'));

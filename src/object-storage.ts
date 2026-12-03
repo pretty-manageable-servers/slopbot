@@ -131,8 +131,8 @@ export interface StorageServices {
   authorize(message: Message): Promise<void>;
   resolveAttachment(message: Message, id: string | undefined): Promise<Message>;
   fetcher?: FileFetcher;
-  /** fromChar continues a long document after a [Truncated] notice. A file without a key is a message attachment, not a stored file. */
-  inspect(context: ToolContext, file: StoredFile, bytes: Uint8Array, question: string, fromChar?: number): Promise<string>;
+  /** A file without a key is a message attachment, not a stored file. */
+  inspect(context: ToolContext, file: StoredFile, bytes: Uint8Array, question: string): Promise<string>;
   send(context: ToolContext, file: StoredFile, bytes: Uint8Array): Promise<void>;
   /** Needed by save_sandbox: reads a file of the task sandbox. */
   sandbox?: { read(context: ToolContext, path: string): Promise<Uint8Array> };
@@ -179,7 +179,6 @@ export function objectStorageTool(services: StorageServices): ToolDefinition {
       sandbox_path: { type: 'string', max: 1024, description: 'Absolute sandbox path for save_sandbox or to_sandbox' },
       destination: { type: 'string', max: 300, description: 'New path in destination_scope for copy' },
       overwrite: { type: 'boolean', description: 'Explicitly replace your existing path; personal replacement becomes private; server replacement is shared' },
-      from_char: { type: 'integer', min: 0, max: 10000000, description: 'read: start of the document text window. A [Truncated] notice in a read result gives the value to continue with.' },
       question: { type: 'string', max: 2000, description: 'Question for inspecting a stored file; images and documents are supported' },
       seconds: { type: 'integer', min: 60, max: 604800, description: 'Download link lifetime, default 3600 seconds, maximum seven days' },
     },
@@ -235,12 +234,12 @@ export function objectStorageTool(services: StorageServices): ToolDefinition {
         const bytes = await fetcher.fetch(attachment);
         await context.assertActive();
         const file: StoredFile = { owner: source.author, path: attachment.name, key: '', size: bytes.length, contentType: attachment.contentType ?? 'application/octet-stream', public: false, updatedAt: Date.now() };
-        return { text: await services.inspect(context, file, bytes, String(args.question ?? context.message.text), Number(args.from_char ?? 0)), sources: [{ kind: 'message' as const, server: source.server, channel: source.channel, id: source.id }] };
+        return { text: await services.inspect(context, file, bytes, String(args.question ?? context.message.text)), sources: [{ kind: 'message' as const, server: source.server, channel: source.channel, id: source.id }] };
       }
       if (['read', 'send', 'copy', 'to_sandbox'].includes(String(args.action))) {
         const { file, bytes } = await services.storage.read(server, author, owner, path, scope, context.isAdmin);
         await context.assertActive();
-        if (args.action === 'read') return { text: await services.inspect(context, file, bytes, String(args.question ?? context.message.text), Number(args.from_char ?? 0)) };
+        if (args.action === 'read') return { text: await services.inspect(context, file, bytes, String(args.question ?? context.message.text)) };
         if (args.action === 'send') { await services.send(context, file, bytes); return `Sent ${path} to you by Discord DM.`; }
         if (args.action === 'to_sandbox') {
           const store = services.store, provider = services.provider;

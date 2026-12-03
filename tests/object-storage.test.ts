@@ -15,14 +15,14 @@ function setup() {
     async link(key, _name, seconds) { return `https://s3.pmservers.org/bucket/${key}?expires=${seconds}`; },
   };
   const storage = new UserFileStorage(store, provider), registry = new ToolRegistry(store, async () => true);
-  let lastInspect: { key: string; path: string; fromChar: number | undefined } | undefined, inspections = 0, sends = 0, allowed = true, downloads = 0, invocation = 0;
+  let lastInspect: { key: string; path: string} | undefined, inspections = 0, sends = 0, allowed = true, downloads = 0, invocation = 0;
   const source = { ...message, id: 'attachment', attachments: [{ name: 'image.bin', url: 'https://cdn.discordapp.com/attachment', contentType: 'application/octet-stream' }] };
   const binary = new Uint8Array([0, 255, 128, 10]);
   const services = {
     storage, authorize: async () => { if (!allowed) throw new ToolError('Channel disabled'); },
     resolveAttachment: async () => source,
     fetcher: { fetch: async () => { downloads++; return binary; } },
-    inspect: async (_context: unknown, file: { key: string; path: string }, bytes: Uint8Array, question: string, fromChar?: number) => { inspections++; lastInspect = { key: file.key, path: file.path, fromChar }; assert.deepEqual(bytes, binary); return `Inspected: ${question}`; },
+    inspect: async (_context: unknown, file: { key: string; path: string }, bytes: Uint8Array, question: string) => { inspections++; lastInspect = { key: file.key, path: file.path }; assert.deepEqual(bytes, binary); return `Inspected: ${question}`; },
     send: async (context: ToolContext, _file: unknown, bytes: Uint8Array) => { sends++; assert.equal(context.message.author, bob); assert.deepEqual(bytes, binary); },
   };
   registry.register(objectStorageTool(services));
@@ -171,10 +171,10 @@ test('sandbox outputs can be saved persistently and copied back into a sandbox w
 
 test('read inspects a message attachment by message_id and attachment without a path or stored copy', async () => {
   const f = setup();
-  for (const args of [{ action: 'read', message_id: 'attachment', attachment: 0, question: 'Summarize', from_char: 60000 }, { action: 'read', question: 'Summarize', from_char: 60000 }]) {
+  for (const args of [{ action: 'read', message_id: 'attachment', attachment: 0, question: 'Summarize' }, { action: 'read', question: 'Summarize' }]) {
     const result = await f.call(args);
     assert.match(result.text, /Inspected: Summarize/);
-    assert.deepEqual(f.lastInspect(), { key: '', path: 'image.bin', fromChar: 60000 });
+    assert.deepEqual(f.lastInspect(), { key: '', path: 'image.bin' });
   }
   assert.equal(f.objects.size, 0);
   await assert.rejects(f.call({ action: 'read', message_id: 'attachment', attachment: 3 }), /No attachment found/);
