@@ -2,7 +2,7 @@
 // shared reduceTurn from the live events or from the saved ones (/turns/:turn/events). The kit message is made from
 // that view in one place (turnParts), so a reply looks the same live and loaded. A saved reply (message.upsert)
 // replaces its turn's live message and keeps the turn's thinking and tool parts before its text.
-import { JUDGE_LABEL, reduceTurn, type EngineEnvelope, type EngineEvent, type ProStatus, type TimedEngineEvent, type TurnView } from "@slopbot/contracts";
+import { JUDGE_LABEL, proProgressText, reduceTurn, type EngineEnvelope, type EngineEvent, type ProStatus, type TimedEngineEvent, type TurnView } from "@slopbot/contracts";
 import { parsePartialJson, type Message, type Part, type ToolCallPart } from "agentic-ui-kit/core";
 
 /** One saved message as the bot sends it (the message of a message.upsert event). */
@@ -176,28 +176,10 @@ export function chatMessages(state: ChatState): Message[] {
 export const proProgress = (state: ChatState): ProStatus | undefined =>
   Object.values(state.live).find((view) => view.status === "streaming" && view.pro)?.pro;
 
-/** "6m 12s", "1h 03m", "45s". */
-export function elapsedText(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(total / 3600), minutes = Math.floor((total % 3600) / 60), seconds = total % 60;
-  if (hours) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
-  return minutes ? `${minutes}m ${seconds}s` : `${seconds}s`;
-}
-
-/**
- * The progress line of a Pro run. `title` and `phase` make the first line: "Pro thinking" and "6m 12s · round 14", or the phase
- * while drafting and judging. `summary` is the lead's reasoning in one line and `step` the current step. A status without
- * the live fields gives the older "Pro thinking · 3 drafts" line.
- */
-export function proLine({ phase, helpersRunning, drafts, draftsDone, startedAt, round, summary, now }: ProStatus, at = Date.now()): { title: string; phase: string; summary?: string; step?: string } {
-  const live = startedAt !== undefined;
-  const elapsed = live ? elapsedText(at - startedAt) : undefined;
-  const working = live ? [elapsed, round ? `round ${round}` : undefined].filter(Boolean).join(" · ") : `Working · ${helpersRunning} ${helpersRunning === 1 ? "helper" : "helpers"}`;
-  const label = { working, drafting: draftsDone === undefined ? `Drafting · ${drafts} drafts` : `Drafting · ${draftsDone} of ${drafts} drafts`, judging: "Judging", wrapping_up: "Wrapping up" }[phase];
-  const phaseText = live && phase !== "working" ? `${elapsed} · ${label}` : label;
-  const showing = phase === "working" || phase === "wrapping_up";
-  return { title: live ? "Pro thinking" : `Pro thinking · ${drafts} ${drafts === 1 ? "draft" : "drafts"}`, phase: phaseText,
-    ...(showing && summary ? { summary } : {}), ...(showing && now ? { step: now } : {}) };
+/** The Pro progress line: "Pro thinking", then the time and round or the phase. `summary` is the lead's reasoning in one line and `step` the current step. */
+export function proLine(status: ProStatus, at = Date.now()): { phase: string; summary?: string; step?: string } {
+  const showing = status.phase === "working" || status.phase === "wrapping_up";
+  return { phase: proProgressText(status, at), ...(showing && status.summary ? { summary: status.summary } : {}), ...(showing && status.now ? { step: status.now } : {}) };
 }
 
 /** Applies one engine event. Returns the same state when the event changes nothing. */

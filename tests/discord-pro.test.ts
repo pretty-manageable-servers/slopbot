@@ -39,7 +39,7 @@ function pro(f: ReturnType<typeof fixture>, where = channel) {
 }
 
 const settle = async () => { await engineEvents.idle(); for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
-const status = (phase: 'working' | 'drafting' | 'judging' | 'wrapping_up', helpersRunning = 0) => ({ type: 'pro.status' as const, turn: 'app:t1', run: 'r1', phase, helpersRunning, drafts: 3 });
+const status = (phase: 'working' | 'drafting' | 'judging' | 'wrapping_up', round?: number) => ({ type: 'pro.status' as const, turn: 'app:t1', run: 'r1', phase, helpersRunning: 0, drafts: 3, ...(round ? { round } : {}) });
 
 test('pro command runs a pro message', async t => {
   const f = fixture();
@@ -77,7 +77,7 @@ test('progress message posted on first pro status', async t => {
   t.after(() => { f.adapter['unlistenTools'](); f.store.close(); });
   engineEvents.publish({ server: guild, channel }, status('working', 2));
   await settle();
-  assert.deepEqual(f.sent.map(item => item.content), ['**Pro thinking** · 3 drafts · Working · 2 helpers']);
+  assert.deepEqual(f.sent.map(item => item.content), ['**Pro thinking** · round 2']);
 });
 
 test('progress edits are throttled to 3 seconds and keep the latest', async t => {

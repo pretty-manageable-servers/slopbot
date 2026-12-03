@@ -1,24 +1,11 @@
+import { mergeProStatus, proProgressText, type EngineEvent, type ProStatus } from "@slopbot/contracts";
 import { logError } from "../../errors.js";
 
 interface StatusMessage { edit(content: string): Promise<unknown>; }
-export interface ProStatus {
-  phase: "working" | "drafting" | "judging" | "wrapping_up"; helpersRunning: number; drafts: number; draftsDone?: number | undefined;
-  startedAt?: number | undefined; round?: number | undefined; summary?: string | undefined; now?: string | undefined; recent?: readonly string[] | undefined;
-}
 /** One status message edit at most this often. */
-export const PRO_EDIT_INTERVAL_MS = 3000;
+const PRO_EDIT_INTERVAL_MS = 3000;
 /** Discord's message limit. */
 const DISCORD_LIMIT = 2000;
-const PHASES = { working: "Working", drafting: "Drafting", judging: "Judging", wrapping_up: "Wrapping up" } as const;
-const LIVE_FIELDS = ["startedAt", "round", "summary"] as const;
-
-/** "6m 12s", "1h 03m", "45s". */
-export function elapsedText(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), seconds = total % 60;
-  if (hours) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
-  return minutes ? `${minutes}m ${seconds}s` : `${seconds}s`;
-}
 
 /** One line of model or tool text, with Discord markdown escaped and cut to `max` characters. */
 const plain = (text: string, max: number): string => {
@@ -33,17 +20,11 @@ const plain = (text: string, max: number): string => {
  *   > the summary of the lead's reasoning
  *   Now: the current step
  *   Recent: read 3 files · searched the web
- * While drafting or judging the first line shows the phase. A status without the live fields shows the older short line.
+ * While drafting or judging the first line shows the phase.
  */
 export function proStatusLine(status: ProStatus, now = Date.now()): string {
-  const elapsed = status.startedAt === undefined ? undefined : elapsedText(now - status.startedAt);
-  const helpers = status.helpersRunning > 0 ? `${status.helpersRunning} helper${status.helpersRunning === 1 ? "" : "s"}` : undefined;
-  let head: string[];
-  if (status.phase === "drafting") head = ["Drafting", status.draftsDone === undefined ? `${status.drafts} drafts` : `${status.draftsDone} of ${status.drafts} drafts`];
-  else if (status.phase === "working" && status.startedAt !== undefined) head = status.round ? [`round ${status.round}`] : [];
-  else if (status.phase === "working") head = [`${status.drafts} drafts`, PHASES.working, ...helpers ? [helpers] : []];
-  else head = [PHASES[status.phase]];
-  const lines = [["**Pro thinking**", ...elapsed ? [elapsed] : [], ...head].join(" · ")];
+  const progress = proProgressText(status, now);
+  const lines = [progress ? `**Pro thinking** · ${progress}` : "**Pro thinking**"];
   if (status.phase === "working" || status.phase === "wrapping_up") {
     if (status.summary) lines.push(`> ${plain(status.summary, 200)}`);
     if (status.now) lines.push(`Now: ${plain(status.now, 120)}`);
@@ -60,11 +41,10 @@ interface Run { message?: StatusMessage; latest: ProStatus; lastEdit: number; ti
 export class DiscordProProgress {
   private readonly runs = new Map<string, Run>();
   constructor(private readonly now: () => number = Date.now) {}
-  update(key: string, status: ProStatus, send: (content: string) => Promise<StatusMessage>): Promise<void> {
+  update(key: string, event: Extract<EngineEvent, { type: "pro.status" }>, send: (content: string) => Promise<StatusMessage>): Promise<void> {
     let run = this.runs.get(key);
     if (run?.ended) return Promise.resolve();
-    // Drafting and judging events do not repeat the start, round and summary of the run.
-    const merged: ProStatus = { ...Object.fromEntries(LIVE_FIELDS.filter(field => run?.latest[field] !== undefined).map(field => [field, run!.latest[field]])), ...Object.fromEntries(Object.entries(status).filter(([, value]) => value !== undefined)) as ProStatus };
+    const merged = mergeProStatus(run?.latest, event);
     if (!run) {
       run = { latest: merged, lastEdit: this.now(), chain: Promise.resolve(), ended: false };
       this.runs.set(key, run);
