@@ -17,7 +17,7 @@ export interface TitleStore extends Pick<RecordStore, "record" | "putRecord"> {
 }
 
 const BACKFILL_KIND = "migration";
-const BACKFILL_ID = "chat-titles-v1";
+const BACKFILL_ID = "chat-titles-v2"; // v2: personal-space chats were never titled, so the pass runs once more.
 /** The model reads at most this many characters of each message. */
 const TEXT_CHARS = 4000;
 /** The oldest messages of a chat are read. The first user message and the first reply are among them. */

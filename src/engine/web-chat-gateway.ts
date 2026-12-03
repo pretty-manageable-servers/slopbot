@@ -62,7 +62,8 @@ export class WebChatGateway implements ChatGateway {
     const runIds = await this.store.requestRunIds(this.server, message.id);
     const saved = ui ? await prepareUi(this.store, message, ui, output.id) : undefined;
     await publishMessage(this.store, output, runIds, undefined, saved && { id: saved.id, revision: saved.revision, document: saved.state.document });
-    void this.onReplied?.(message);
+    // The bot saves the returned reply after this method returns, so the callback waits a turn to find it in the store.
+    if (this.onReplied) setImmediate(() => { void this.onReplied?.(message); });
     requestTimings.finish(message);
     return [output];
   }
