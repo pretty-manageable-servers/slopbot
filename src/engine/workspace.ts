@@ -61,6 +61,7 @@ import { decisionThresholds } from '../participation-history.js';
 import { TaskWorker } from "../queue.js";
 import { UserLimiter } from "../user-limiter.js";
 import { type UsageMeter } from "../usage-meter.js";
+import { createProServices } from "../pro/synthesis.js";
 import { registerUsageTool } from "../usage-tools.js";
 import { configuredChannels, registerServerTools } from "../server-tools.js";
 import { Inbox } from "../inbox.js";
@@ -68,7 +69,8 @@ import { ChannelAccess } from "../channel-access.js";
 import { TeamAdmins } from "../team-admins.js";
 import { displayToolResult, ToolError, ToolRegistry } from "../tools.js";
 import { isPrivateChannel, isDirectMessageChannel } from "../private-chat.js";
-import { hasUserInstructions } from "../user-instructions.js";
+import { hasUserInstructions, instructionsApply } from "../user-instructions.js";
+import { ByteTokenCounter, CalibratedTokenCounter, DEFAULT_BYTES_PER_TOKEN } from "../context.js";
 import { registerOperationsTools } from '../operations.js';
 import { issueDraftTools } from '../issue-drafts.js';
 import { HttpOperationsClient } from '../adapters/operations-client.js';
@@ -159,6 +161,12 @@ export class EngineWorkspace implements Workspace {
         return thread;
       },
       wakeWorker: () => this.worker.wake(),
+      // Helpers run in web chats, so they count like the runner's web budget: the default calibration, context minus output.
+      helper: {
+        llm, usage, counter: new CalibratedTokenCounter(new ByteTokenCounter(), DEFAULT_BYTES_PER_TOKEN),
+        inputLimit: config.contextTokens - config.outputTokens, maxOutputTokens: config.outputTokens,
+        instructions: async message => hasUserInstructions(store) && !message.isBot && instructionsApply(message.channel) ? (await store.userInstructions(message.author))?.text : undefined,
+      },
     });
     const authorizeFeature = async(message:Message,channel:string) => {
       if(!this.bot.accepts(message.server,channel))throw new ToolError('Channel is disabled.');
@@ -271,7 +279,7 @@ export class EngineWorkspace implements Workspace {
       recentMessages: savedLimit("reply_context", config.replyContextMessages, 100),
       maxContextTokens: config.contextTokens, maxInputChars: config.contextTokens,
       maxOutputTokens: config.outputTokens, checkpointTokens: config.checkpointTokens, maxToolRounds: config.maxToolRounds,
-    }, store, { usage, onToolActivity: async (message, activity) => { if (this.bot.accepts(message.server, message.channel)) publishTool(message, activity); }, presentation: discordPresentation, ...(sandboxPrompt ? { sandboxPrompt } : {}), profiles: store, harness: store, images: imageSource, ...(hasUserInstructions(store) ? { instructions: store } : {}), ...(projectStore ? { projects: projectStore } : {}), tools: {
+    }, store, { usage, pro: createProServices({ llm, usage, store }), onToolActivity: async (message, activity) => { if (this.bot.accepts(message.server, message.channel)) publishTool(message, activity); }, presentation: discordPresentation, ...(sandboxPrompt ? { sandboxPrompt } : {}), profiles: store, harness: store, images: imageSource, ...(hasUserInstructions(store) ? { instructions: store } : {}), ...(projectStore ? { projects: projectStore } : {}), tools: {
       catalog: message => this.tools.catalog(message), schemas: message => this.tools.schemas(message), suggest: message => this.tools.suggest(message),
       execute: (message, call, id, version, invocation) => this.bot.executeTool(message, call, id, version, invocation),
       snapshot: () => {

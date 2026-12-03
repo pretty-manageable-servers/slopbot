@@ -19,12 +19,21 @@ export interface ToolPart {
 /** startedAt and durationMs: the time of the first delta, and the time to the next part or the turn end. Only with event times. */
 export interface ThinkingPart { readonly kind: "thinking"; readonly text: string; readonly startedAt?: number; readonly durationMs?: number }
 
-export type TurnPart = { readonly kind: "text"; readonly text: string } | ThinkingPart | ToolPart;
+/** label and run: set on the text of a Pro draft or judge run ("Draft 2", "Judge"). The run keeps parallel drafts apart. */
+export interface TextPart { readonly kind: "text"; readonly text: string; readonly label?: string; readonly run?: string }
+
+export type TurnPart = TextPart | ThinkingPart | ToolPart;
+
+export interface ProStatus { readonly phase: "working" | "drafting" | "judging" | "wrapping_up"; readonly helpersRunning: number; readonly drafts: number }
 
 export interface TurnView {
   readonly turn: string;
   readonly status: "streaming" | "done" | "failed" | "interrupted";
   readonly parts: readonly TurnPart[];
+  /** The latest Pro progress of a streaming turn. Cleared when the turn ends. */
+  readonly pro?: ProStatus;
+  /** The label of each Pro draft or judge run, by run ID. Drafts count from 2: the lead's own answer is Draft 1. */
+  readonly runLabels?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -41,24 +50,59 @@ export function reduceTurn(view: TurnView | undefined, event: EngineEvent, at?: 
   const base: TurnView = view ?? { turn: event.turn, status: "streaming", parts: [] };
   switch (event.type) {
     case "turn.start":
-    case "round.start":
       return base;
-    case "text.delta":
-      return { ...base, parts: appendText(endThinking(base.parts, at), "text", event.text) };
+    case "round.start": {
+      if (event.purpose !== "draft" && event.purpose !== "judge") return base;
+      const labels = base.runLabels ?? {};
+      const drafts = Object.values(labels).filter(label => label !== JUDGE_LABEL).length;
+      return { ...base, runLabels: { ...labels, [event.run]: event.purpose === "judge" ? JUDGE_LABEL : `Draft ${drafts + 2}` } };
+    }
+    case "text.delta": {
+      const label = base.runLabels?.[event.run];
+      return { ...base, parts: label ? appendLabeled(base.parts, event.run, label, event.text) : appendText(endThinking(base.parts, at), "text", event.text) };
+    }
+    // The thinking of a draft run is not shown: parallel drafts would mix.
     case "thinking.delta":
+      if (base.runLabels?.[event.run] && base.runLabels[event.run] !== JUDGE_LABEL) return base;
       return { ...base, parts: appendThinking(base.parts, event.text, at) };
     case "tool.input":
       return { ...base, parts: editTool(endThinking(base.parts, at), event.call, event.name, part => ({ ...part, inputText: part.inputText + event.text })) };
     case "tool.status":
       return { ...base, parts: editTool(endThinking(base.parts, at), event.call, event.name, part => toolStatusPart(part, event)) };
-    case "turn.end":
-      return { ...base, status: event.status, parts: endThinking(base.parts, at) };
+    case "pro.status": {
+      const pro = { phase: event.phase, helpersRunning: event.helpersRunning, drafts: event.drafts };
+      // The lead's streamed answer is the first draft, once the drafting phase starts.
+      return { ...base, pro, ...(event.phase === "drafting" ? { parts: labelLeadDraft(base.parts) } : {}) };
+    }
+    case "turn.end": {
+      const { pro: _pro, ...rest } = base;
+      return { ...rest, status: event.status, parts: endThinking(base.parts, at) };
+    }
   }
+}
+
+/** The label of the judge run. Its text is the final answer. */
+export const JUDGE_LABEL = "Judge";
+
+/** The last text part with no label is the lead's last round: it becomes Draft 1. */
+function labelLeadDraft(parts: readonly TurnPart[]): readonly TurnPart[] {
+  let index = -1;
+  parts.forEach((part, i) => { if (part.kind === "text" && !part.label) index = i; });
+  if (index === -1 || parts.some(part => part.kind === "text" && part.label === "Draft 1")) return parts;
+  return parts.map((part, i) => (i === index && part.kind === "text" ? { ...part, label: "Draft 1" } : part));
+}
+
+/** Text of a labeled run joins that run's part, wherever it is, because drafts stream at the same time. */
+function appendLabeled(parts: readonly TurnPart[], run: string, label: string, text: string): TurnPart[] {
+  const index = parts.findIndex(part => part.kind === "text" && part.run === run);
+  const existing = index === -1 ? undefined : parts[index];
+  if (existing?.kind !== "text") return [...parts, { kind: "text", text, label, run }];
+  return parts.map((part, i) => (i === index ? { ...existing, text: existing.text + text } : part));
 }
 
 function appendText(parts: readonly TurnPart[], kind: "text", text: string): TurnPart[] {
   const last = parts.at(-1);
-  if (last?.kind === kind) return [...parts.slice(0, -1), { kind, text: last.text + text }];
+  if (last?.kind === kind && !last.label) return [...parts.slice(0, -1), { kind, text: last.text + text }];
   return [...parts, { kind, text }];
 }
 

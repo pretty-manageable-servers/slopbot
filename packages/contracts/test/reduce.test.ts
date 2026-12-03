@@ -85,3 +85,38 @@ test("with event times, a thinking part gets its time when the next part starts 
   // Without times, as before: no start and no duration.
   assert.deepEqual(reduceAll(timed.map(([event]) => event))!.parts[0], { kind: "thinking", text: "Let me look." });
 });
+
+test("pro.status keeps the latest status and the turn end clears it", () => {
+  const events: EngineEvent[] = [
+    { type: "turn.start", turn },
+    { type: "pro.status", turn, run, phase: "working", helpersRunning: 2, drafts: 3 },
+    { type: "pro.status", turn, run, phase: "drafting", helpersRunning: 0, drafts: 3 },
+  ];
+  assert.deepEqual(reduceAll(events)?.pro, { phase: "drafting", helpersRunning: 0, drafts: 3 });
+  const ended = reduceAll([...events, { type: "turn.end", turn, status: "done" }]);
+  assert.equal(ended?.pro, undefined);
+  assert.equal(ended?.status, "done");
+});
+
+test("a Pro turn labels the lead answer Draft 1 and the other runs Draft 2, Draft 3 and Judge", () => {
+  const view = reduceAll([
+    { type: "turn.start", turn },
+    { type: "text.delta", turn, run, text: "lead " },
+    { type: "text.delta", turn, run, text: "answer" },
+    { type: "pro.status", turn, run, phase: "drafting", helpersRunning: 0, drafts: 3 },
+    { type: "round.start", turn, run: "d2", purpose: "draft" },
+    { type: "round.start", turn, run: "d3", purpose: "draft" },
+    { type: "text.delta", turn, run: "d2", text: "two" },
+    { type: "text.delta", turn, run: "d3", text: "three" },
+    { type: "text.delta", turn, run: "d2", text: "!" },
+    { type: "pro.status", turn, run, phase: "judging", helpersRunning: 0, drafts: 3 },
+    { type: "round.start", turn, run: "j", purpose: "judge" },
+    { type: "text.delta", turn, run: "j", text: "final" },
+  ]);
+  assert.deepEqual(view?.parts, [
+    { kind: "text", text: "lead answer", label: "Draft 1" },
+    { kind: "text", text: "two!", label: "Draft 2", run: "d2" },
+    { kind: "text", text: "three", label: "Draft 3", run: "d3" },
+    { kind: "text", text: "final", label: "Judge", run: "j" },
+  ]);
+});

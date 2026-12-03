@@ -6,7 +6,7 @@ import type { RecordStore } from './records.js';
 import type { SandboxProfile } from './sandbox-profile.js';
 import { resolveSandboxPath, sandboxSession } from './sandbox-session.js';
 import type { SandboxProvider } from './sandbox.js';
-import { ConfirmationRequired, ToolError, stableOperationId, surfaceRefusal, toolResult, type ToolArgs, type ToolDefinition, type ToolField, type ToolRegistry, type ToolResult } from './tools.js';
+import { ConfirmationRequired, ToolError, helperMayCall, stableOperationId, surfaceRefusal, toolResult, type ToolArgs, type ToolDefinition, type ToolField, type ToolRegistry, type ToolResult } from './tools.js';
 
 export const RUN_TOOLS_CODE = 'run_tools_code';
 
@@ -60,8 +60,8 @@ function argumentError(tool: ToolDefinition): ToolError {
 }
 
 /** Every tool a program may call: all tools except the top-level ones and run_tools_code. */
-function callableTools(registry: ToolRegistry): ToolDefinition[] {
-  return registry.definitions().filter(tool => tool.name !== RUN_TOOLS_CODE && tool.surface !== 'top' && !tool.commandOnly);
+function callableTools(registry: ToolRegistry, readOnly = false): ToolDefinition[] {
+  return registry.definitions().filter(tool => tool.name !== RUN_TOOLS_CODE && tool.surface !== 'top' && !tool.commandOnly && (!readOnly || helperMayCall(tool)));
 }
 
 /** A field as a short type for the catalog: enums list their values, integers show their range, booleans are bool. */
@@ -76,9 +76,9 @@ function fieldType(field: ToolField): string {
 }
 
 /** The core catalog: catalog tools sorted by name, one typed signature per line. Built once from the registry, so it is the same for every user. */
-function catalogLines(registry: ToolRegistry): string {
+function catalogLines(registry: ToolRegistry, readOnly = false): string {
   return registry.definitions()
-    .filter(tool => tool.name !== RUN_TOOLS_CODE && (tool.surface === undefined || tool.surface === 'catalog'))
+    .filter(tool => tool.name !== RUN_TOOLS_CODE && (tool.surface === undefined || tool.surface === 'catalog') && (!readOnly || helperMayCall(tool)))
     .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
     .map(tool => {
       const args = Object.entries(tool.fields).map(([key, field]) => `${key}${field.required ? '' : '?'}: ${fieldType(field)}`).join(', ');
@@ -127,6 +127,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
   return {
     name: RUN_TOOLS_CODE, surface: 'top', access: 'member', effect: 'read', retrySafe: true,
     description: 'Compose bot tools in JavaScript using top-level await, Promise.all, loops, and conditions. Call tools as tools.NAME({...}) or NAME({...}) for any tool in the catalog below or any tool that list_tools() returns; each call returns the tool structured data, or { text } for a tool without structured data. Built-ins: list_tools() returns the tools you can use; describe_tool(name) returns a tool full argument schema; save_to_sandbox(path, data) writes a string, or JSON for other data, to a file in the sandbox, relative to the sandbox home directory. Writes are allowed. A write that needs confirmation stops the program: the requester gets Confirm and Cancel buttons. Your code is the body of an async function. End with `return <value>`: a compact JSON-serializable result, including URLs or message IDs needed for evidence. console.log/warn/error output is returned as logs. text(value) also adds output. No Node, imports, network, filesystem, processes, timers, or persistent state. Limits: 64 calls, 4 simultaneous calls, 60 seconds elapsed, 2 seconds guest CPU, 32 MiB guest memory, 1 MB total tool data, 16 KB emitted output. Tool failures reject their promises; caught failures are still reported. Core catalog:\n' + catalogLines(registry),
+    readOnlyDescription: () => 'Compose bot tools in JavaScript using top-level await, Promise.all, loops, and conditions. Call tools as tools.NAME({...}) or NAME({...}) for any tool in the catalog below or any tool that list_tools() returns; each call returns the tool structured data, or { text } for a tool without structured data. Built-ins: list_tools() returns the tools you can use; describe_tool(name) returns a tool full argument schema; save_to_sandbox(path, data) writes a string, or JSON for other data, to a file in the sandbox, relative to the sandbox home directory. Tools that change anything are not available here. Your code is the body of an async function. End with `return <value>`: a compact JSON-serializable result, including URLs or message IDs needed for evidence. console.log/warn/error output is returned as logs. text(value) also adds output. No Node, imports, network, filesystem, processes, timers, or persistent state. Limits: 64 calls, 4 simultaneous calls, 60 seconds elapsed, 2 seconds guest CPU, 32 MiB guest memory, 1 MB total tool data, 16 KB emitted output. Tool failures reject their promises; caught failures are still reported. Core catalog:\n' + catalogLines(registry, true),
     fields: {
       code: { type: 'string', required: true, max: 16000, description: 'JavaScript async function body. End with return <result>.' },
     },
@@ -140,6 +141,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
       }
     },
     execute: async (context, args) => {
+      const helper = context.invocation?.readOnly === true;
       const message = context.message, parentId = context.operationId, code = String(args.code);
       const sources = new Map<string, NonNullable<ToolResult['sources']>[number]>();
       const artifacts = new Map<string, NonNullable<ToolResult['artifacts']>[number]>();
@@ -153,12 +155,12 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
         const input: ToolArgs = isArgs(raw) ? raw : {};
         if (name === 'builtin:list_tools') {
           const list: Json[] = [];
-          for (const tool of callableTools(registry)) if (await usable(tool)) list.push({ name: tool.name, description: tool.description });
+          for (const tool of callableTools(registry, helper)) if (await usable(tool)) list.push({ name: tool.name, description: tool.description });
           return list;
         }
         if (name === 'builtin:describe_tool') {
           const target = input.name;
-          const tool = typeof target === 'string' ? callableTools(registry).find(item => item.name === target) : undefined;
+          const tool = typeof target === 'string' ? callableTools(registry, helper).find(item => item.name === target) : undefined;
           if (!tool || !await usable(tool)) throw new ToolError(`Unknown or unavailable tool: ${String(target)}`);
           return { name: tool.name, description: tool.description, access: tool.access, effect: tool.effect, fields: tool.fields, inputSchema: tool.inputSchema ?? null, outputSchema: tool.outputSchema ?? null } as unknown as Json;
         }
@@ -183,6 +185,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
         const current = registry.definitions().find(item => item.name === name);
         // Direct tools are sent to the model as function tools, so a program cannot call them.
         if (current?.surface === 'top') throw new ToolError(`${name} is a direct tool. Call it outside run_tools_code.`);
+        if (helper && current && !helperMayCall(current)) throw new ToolError(`${name} is not available to a helper. Helpers are read-only.`);
         const values = normalizeArgs(current, input);
         if (current && !isArgs(values)) throw argumentError(current);
         const { args: clean, notes } = registry.check(name, values);
@@ -210,7 +213,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
             }
           }
           const reused = Boolean(await registry.recordedResult(operationId));
-          const output = toolResult(await registry.invokeResult(message, name, clean, operationId, context.source, context.invocation?.expectedVersion, { signal }));
+          const output = toolResult(await registry.invokeResult(message, name, clean, operationId, context.source, context.invocation?.expectedVersion, { signal, ...(helper ? { readOnly: true } : {}) }));
           if (output.status === 'rejected' || output.status === 'failed') throw new ToolError(output.reason ?? output.text, output.status);
           if (output.handoff) throw new ToolError('Program tool returned a handoff. Use a direct call.');
           // Cards supplement the result text. A completed write must not be rejected for returning one.

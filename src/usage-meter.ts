@@ -3,12 +3,13 @@ import { ByteTokenCounter, DEFAULT_OUTPUT_TOKENS } from "./context.js";
 import { promptItems, type Json, type Message, type ModelEvent, type Prompt } from "./domain.js";
 import { embeddingPriceModel } from "./adapters/embeddings.js";
 import { logError } from "./errors.js";
+import { PRO_USAGE_MULTIPLIER } from "./generation-policy.js";
 import type { LLM, Store } from "./ports.js";
 import { UserLimiter, type UserLimitStore } from "./user-limiter.js";
 import { activePrices, GLOBAL_SETTINGS_SCOPE, usageCostMicros, usageTokens, type ModelPrice, type PriceTable } from "./usage-cost.js";
 
-/** The user who pays for a model call: the author of the message that caused it. */
-export interface Attribution { server: string; user: string }
+/** The user who pays for a model call: the author of the message that caused it. `rate` multiplies the cost; default 1. */
+export interface Attribution { server: string; user: string; rate?: number }
 
 // Used when an LLM does not name its model. Such calls get the fallback price.
 export const UNKNOWN_MODEL = "unknown-model";
@@ -19,7 +20,8 @@ const counter = new ByteTokenCounter();
 
 /** Bot messages have no payer. Returns undefined for them, so their model calls are not charged. */
 export function attribution(message: Message): Attribution | undefined {
-  return message.isBot ? undefined : { server: message.server, user: message.author };
+  if (message.isBot) return undefined;
+  return message.pro === true ? { server: message.server, user: message.author, rate: PRO_USAGE_MULTIPLIER } : { server: message.server, user: message.author };
 }
 
 /** Estimated usage for a call whose provider sent none: the input estimate plus the full output budget. */
@@ -37,7 +39,7 @@ export class UsageMeter {
   /** Adds one model call's cost, priced with the given model id, and counts its tokens in the lifetime totals. Nothing is charged without a payer. */
   async record(who: Attribution | undefined, model: string, usage: Json): Promise<void> {
     if (!who) return;
-    const costMicros = usageCostMicros(usage, model, this.prices(), this.fallback);
+    const costMicros = Math.ceil(usageCostMicros(usage, model, this.prices(), this.fallback) * (who.rate ?? 1));
     await this.limiter.record(who.user, costMicros);
     // Totals are for stats only. A failed write is logged and never fails the user's request.
     try {

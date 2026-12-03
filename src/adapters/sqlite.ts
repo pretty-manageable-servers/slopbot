@@ -35,7 +35,7 @@ import type { WebReplyRow, WebVia, WebWebhookRow } from '../web-replies.js';
 import type { InboxItem } from '../inbox.js';
 import { shareMessages, shareRequestEvents, insertShare, getShare, listShares, listChatShares, revokeShare, updateShareBody, revokeAllShares, deleteChatShares } from '../share-store.js';
 import { getWebSession, saveWebSession, deleteWebSession, deleteExpiredWebSessions } from '../clients/web/web-session-store.js';
-import { insertWebChat, getWebChat, listWebChats, liveWebChatChannels, renameWebChat, setWebChatTitle, autoTitledWebChats, setBytesPerToken, webChatSummary, saveWebChatSummary, setWebChatEffort, setChatProject, webChatsInProject, touchWebChat, markWebChatDeleted, deleteChatRows, type WebChatRow } from '../clients/web/web-chat-store.js';
+import { insertWebChat, getWebChat, listWebChats, liveWebChatChannels, renameWebChat, setWebChatTitle, autoTitledWebChats, setBytesPerToken, webChatSummary, saveWebChatSummary, setWebChatEffort, setWebChatPro, setChatProject, webChatsInProject, touchWebChat, markWebChatDeleted, deleteChatRows, type WebChatRow } from '../clients/web/web-chat-store.js';
 import { isPrivateChannel } from '../private-chat.js';
 import type { WebSessionRow } from '../clients/web/web-session-store.js';
 import type { ShareMessageRange, ShareMessageResult, ShareRow } from '../shares.js';
@@ -426,6 +426,7 @@ export class SQLiteStore implements HarnessJournal, Store, Knowledge, Recall, Qu
     if (!this.db.prepare("PRAGMA table_info(memories)").all().some(column => column.name === "metadata")) this.db.exec("ALTER TABLE memories ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'");
     if (!this.db.prepare("PRAGMA table_info(web_replies)").all().some(column => column.name === "via")) this.db.exec("ALTER TABLE web_replies ADD COLUMN via TEXT NOT NULL DEFAULT 'webhook'");
     if (!this.db.prepare("PRAGMA table_info(web_chats)").all().some(column => column.name === "effort")) this.db.exec("ALTER TABLE web_chats ADD COLUMN effort TEXT");
+    if (!this.db.prepare("PRAGMA table_info(web_chats)").all().some(column => column.name === "pro")) this.db.exec("ALTER TABLE web_chats ADD COLUMN pro INTEGER NOT NULL DEFAULT 0");
     if (!this.db.prepare("PRAGMA table_info(web_chats)").all().some(column => column.name === "project")) this.db.exec("ALTER TABLE web_chats ADD COLUMN project TEXT");
     if (!this.db.prepare("PRAGMA table_info(web_chats)").all().some(column => column.name === "storage_server")) this.db.exec("ALTER TABLE web_chats ADD COLUMN storage_server TEXT");
     if (!this.db.prepare("PRAGMA table_info(web_chats)").all().some(column => column.name === "title_source")) this.db.exec("ALTER TABLE web_chats ADD COLUMN title_source TEXT NOT NULL DEFAULT 'auto'");
@@ -680,6 +681,7 @@ export class SQLiteStore implements HarnessJournal, Store, Knowledge, Recall, Qu
   async webChatSummary(chat: string): Promise<{ throughMessage: string; throughTimestamp: number; summary: string } | undefined> { return webChatSummary(this.db, chat); }
   async saveWebChatSummary(chat: string, row: { throughMessage: string; throughTimestamp: number; summary: string; runId: string }): Promise<void> { return saveWebChatSummary(this.db, chat, row); }
   async setWebChatEffort(id: string, effort: Effort | null): Promise<void> { return setWebChatEffort(this.db, id, effort); }
+  async setWebChatPro(id: string, pro: boolean): Promise<void> { return setWebChatPro(this.db, id, pro); }
   async setChatProject(id: string, project: string | null, at: number): Promise<void> { return setChatProject(this.db, id, project, at); }
   async touchWebChat(id: string, updated: number): Promise<void> { return touchWebChat(this.db, id, updated); }
   /** Deletes a private chat: its runs, events and queue rows, then its messages. The row stays, marked deleted. */

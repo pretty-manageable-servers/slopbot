@@ -90,6 +90,8 @@ export interface ToolDefinition {
   needs?: readonly Capability[];
   /** Only a person's command or button runs this tool. The model is not offered it, and an agent call is refused with this text. */
   commandOnly?: string;
+  /** The description a helper subagent is offered, when it differs because the helper is read-only. */
+  readOnlyDescription?(): string;
   /** Only the messages this accepts are offered the tool. */
   offered?(message: Message): boolean;
   publicResult?(args: ToolArgs): boolean;
@@ -140,6 +142,8 @@ export interface ToolInvocation {
   signal?: AbortSignal;
   expectedVersion?: number;
   assertTool?(name: string): void;
+  /** A helper subagent's call: the registry refuses every tool outside readOnly(), also when run_tools_code makes the call. */
+  readOnly?: boolean;
 }
 export interface ToolExecutor {
   snapshot?(): ToolExecutor;
@@ -151,7 +155,7 @@ export interface ToolExecutor {
 export { ToolError, UncertainActionError } from "./errors.js";
 
 /** The tools the model gets as native function tools. All other tools are called from run_tools_code. */
-export const TOP_LEVEL_TOOLS = ["edit", "read", "run_tools_code", "shell", "task_start", "ui_publish", "voice_say", "voice_skip", "web_fetch", "web_search", "write"] as const;
+export const TOP_LEVEL_TOOLS = ["edit", "helper_run", "read", "run_tools_code", "shell", "task_start", "ui_publish", "voice_say", "voice_skip", "web_fetch", "web_search", "write"] as const;
 /** Stops a run_tools_code program at a call that needs the requester to confirm it. */
 export class ConfirmationRequired extends ToolError {
   constructor(readonly call: { name: string; arguments: ToolArgs; operationId: string; parentOperationId: string }) {
@@ -212,6 +216,11 @@ function withNotes(output: ToolOutput, notes: readonly string[]): ToolResult {
   return notes.length ? { ...result, notes, text: `Note: ${notes.join("; ")}.\n${result.text}` } : result;
 }
 
+/** Tools a helper subagent never gets, even when read-only: they start work elsewhere or talk to the user. */
+const HELPER_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(["task_start", "helper_run", "ui_publish", "voice_say", "voice_skip"]);
+/** Whether a helper subagent may call the tool. */
+export function helperMayCall(tool: Pick<ToolDefinition, "name" | "effect">): boolean { return tool.effect === "read" && !HELPER_EXCLUDED_TOOLS.has(tool.name); }
+
 /** Decides whether an assistant run (a message with `assistant` set) may make a tool call. `result` replaces the call. */
 export interface AssistantGate {
   decide(message: Message, name: string, args: ToolArgs, effect: "read" | "write"): Promise<{ run: true } | { result: ToolResult }>;
@@ -264,6 +273,11 @@ export class ToolRegistry {
     };
   }
   definitions(): readonly ToolDefinition[] { return sortedDefinitions(this.tools); }
+  /** The tools a helper subagent may call: effect read, without task_start, helper_run, ui_publish and voice_*. */
+  readOnly(): { definitions(): readonly ToolDefinition[]; schemas(message?: Message): readonly ModelTool[] } {
+    const defs = this.definitions().filter(helperMayCall).map(tool => tool.readOnlyDescription ? { ...tool, description: tool.readOnlyDescription() } : tool);
+    return { definitions: () => defs, schemas: message => schemasOf(defs, message) };
+  }
   async recordedResult(operationId: string): Promise<ToolResult | undefined> {
     const operation = await this.journal.operation(operationId);
     return operation?.status === "done" && operation.result ? decodeToolResult(operation.result) : undefined;
@@ -338,6 +352,7 @@ export class ToolRegistry {
   async invokeResult(message: Message, name: string, input: unknown, operationId: string, source: "command" | "agent", expectedVersion?: number, invocation?: ToolInvocation): Promise<ToolResult> {
     const { args, notes } = this.check(name, input), tool = this.tools.get(name)!;
     if (tool.commandOnly && source === "agent") throw new ToolError(tool.commandOnly);
+    if (invocation?.readOnly && (!helperMayCall(tool) || this.effect(name, args) !== "read")) throw new ToolError(`${name} is not available to a helper. Helpers are read-only.`);
     // A surface runs a tool only if it has the capabilities the tool needs. A DM has none, so it runs no Discord or web tool.
     const refusal = surfaceRefusal(message, tool);
     if (refusal) throw new ToolError(refusal);

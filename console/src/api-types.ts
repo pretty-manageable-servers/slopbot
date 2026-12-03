@@ -129,7 +129,7 @@ export interface ReplyResult { id: string; messageId: string; status: "posted" |
 
 // ----- Private chats (src/web-chats.ts:508-565) -----
 export type Effort = "low" | "medium" | "xhigh";
-export interface ChatSummary { id: string; title: string; updated: number; effort: Effort; project?: string | null }
+export interface ChatSummary { id: string; title: string; updated: number; effort: Effort; pro: boolean; project?: string | null }
 
 // ----- Projects (/api/projects, src/projects.ts) -----
 export interface ProjectLimits { maxProjects: number; maxFiles: number; maxFileBytes: number; maxProjectBytes: number }

@@ -1,6 +1,6 @@
 // One private chat on screen: the saved messages, then the bot's live stream folded into kit messages.
 import { AttachButton, AttachmentRow, Button, ChatHeader, ChatView, DictationButton, EmptyState, ModelPicker, SidebarToggle, useAttachments } from "agentic-ui-kit";
-import { Button as LibraryButton, Menu, MenuItem, MenuList, MenuSeparator, MenuTrigger } from "slop-ui-components";
+import { Button as LibraryButton, Menu, MenuItem, MenuList, MenuSeparator, MenuTrigger, Switch, Tooltip } from "slop-ui-components";
 import { ChevronsUpDown, Folder, Info, Paperclip, Share, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
@@ -10,7 +10,7 @@ import { attachmentIds, attachmentKind, attachmentProblem } from "./chat/attachm
 import { ImageViewer, imageClicked, type ViewedImage } from "./chat/image-viewer";
 import { ShareDialog } from "./chat/share-dialog";
 import { UsageMeter } from "./chat/usage-meter";
-import { STOPPED_KIND, WAKE_KIND, applyEngineEvent, chatMessages, emptyChat, pendingSend, repliesOf, runTurnsOf, timedEvents, toKitMessage, withPending, type PendingSend, type BotMessage, type ChatState, type TurnSource } from "./events";
+import { DRAFT_KIND, STOPPED_KIND, WAKE_KIND, applyEngineEvent, chatMessages, emptyChat, pendingSend, proLine, proProgress, repliesOf, runTurnsOf, timedEvents, toKitMessage, withPending, type PendingSend, type BotMessage, type ChatState, type TurnSource } from "./events";
 import { useTurns } from "./use-turns";
 import { Logo } from "./logo";
 import { useConsoleDictation } from "./ui/dictation";
@@ -53,6 +53,9 @@ interface ChatProps {
   title: string;
   effort: string;
   onEffort: (effort: string) => void;
+  /** Pro mode of the chat: lead agent with helpers, then 3 drafts and a judge. */
+  pro: boolean;
+  onPro: (pro: boolean) => void;
   /** Makes the chat for a new composer. It is called once, on the first attachment or the first send. */
   onCreate: () => Promise<string>;
   /** After a message is sent. A new chat's page opens on `chatId` then. */
@@ -65,7 +68,7 @@ interface ChatProps {
 }
 
 /** One private chat: the saved messages and the live stream, with the composer. A chat without an `id` is new. */
-export function Chat({ id, title, effort, onEffort, onCreate, onSent, project, projects, onMove }: ChatProps) {
+export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent, project, projects, onMove }: ChatProps) {
   const server = useServer();
   const [pending, setPending] = useState(() => (id ? pendingSends.get(id) : undefined));
   // A new chat's first send shows at once, not after a loader.
@@ -112,6 +115,8 @@ export function Chat({ id, title, effort, onEffort, onCreate, onSent, project, p
   const shown = useMemo(() => withPending(saved, pending), [saved, pending]);
   const messages = shown.messages;
   const busy = messages.some((m) => m.status === "streaming");
+  const proStatus = state ? proProgress(state) : undefined;
+  const progress = proStatus ? proLine(proStatus) : undefined;
   // Stop was pressed and the reply has not ended yet. The reply shows "Stopped" when it ends.
   const [stopping, setStopping] = useState(false);
   useEffect(() => { if (!busy) setStopping(false); }, [busy]);
@@ -218,6 +223,7 @@ export function Chat({ id, title, effort, onEffort, onCreate, onSent, project, p
       renderPart={(part) => {
         if (part.type !== "custom") return undefined;
         if (part.kind === STOPPED_KIND) return <StoppedNote />;
+        if (part.kind === DRAFT_KIND) return <DraftNote label={(part.data as { label: string }).label} text={part.text ?? ""} />;
         if (part.kind === WAKE_KIND) return <WakeNote {...(part.data as { label: string; text: string })} />;
         return undefined;
       }}
@@ -256,6 +262,7 @@ export function Chat({ id, title, effort, onEffort, onCreate, onSent, project, p
         above: (
           <>
             {stopping && <p role="status" className="mb-2 px-1 text-sm text-muted">Stopping…</p>}
+            {progress && <p role="status" className="mb-2 px-1 text-sm text-muted"><span className="font-medium text-chat-fg">{progress.title}</span> · {progress.phase}</p>}
             {paused.above}
             {ask !== undefined && (
               <div role="alert" className="mb-2 rounded-chat-sm bg-chat-warning-bg px-3 py-2 text-sm text-chat-fg">
@@ -269,6 +276,9 @@ export function Chat({ id, title, effort, onEffort, onCreate, onSent, project, p
         trailing: (
           <>
             {dictation.supported && <DictationButton onPress={dictation.start} />}
+            <Tooltip content="Pro thinks longer, uses helpers and checks 3 drafts. It uses 2x usage.">
+              <span className="inline-flex"><Switch aria-label="Pro" isSelected={pro} onChange={onPro}>Pro</Switch></span>
+            </Tooltip>
             <ModelPicker models={MODELS} model="pangaea" onModelChange={() => {}} effort={effort} onEffortChange={onEffort} effortNote="More effort thinks longer and uses more of your limit." />
           </>
         ),
@@ -333,6 +343,17 @@ export function WakeNote({ label, text }: { label: string; text: string }) {
       <p className="m-0">Bud woke up · {label}</p>
       <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-xs text-muted underline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide details" : "Show details"}</button>
       {open && <pre className="m-0 max-h-64 w-full overflow-auto whitespace-pre-wrap break-words rounded-chat-sm p-2 text-left font-mono text-xs">{text}</pre>}
+    </div>
+  );
+}
+
+/** A Pro draft in the run view: a label and the draft behind a toggle. */
+export function DraftNote({ label, text }: { label: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-1 text-sm text-muted">
+      <button type="button" className="w-fit cursor-pointer border-0 bg-transparent p-0 text-sm text-muted underline" aria-expanded={open} onClick={() => setOpen(!open)}>{label}{open ? " (hide)" : ""}</button>
+      {open && <pre className="m-0 max-h-96 w-full overflow-auto whitespace-pre-wrap break-words rounded-chat-sm p-2 text-left font-sans text-sm">{text}</pre>}
     </div>
   );
 }

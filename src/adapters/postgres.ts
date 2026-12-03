@@ -33,7 +33,7 @@ const CONVERSATION_PRUNE_BATCH = 10000;
 
 import type { WebReplyRow, WebVia, WebWebhookRow } from '../web-replies.js';
 import { shareMessages, shareRequestEvents, insertShare, getShare, listShares, listChatShares, revokeShare, updateShareBody, revokeAllShares, deleteChatShares } from '../share-store.js';
-import { insertWebChat, getWebChat, listWebChats, liveWebChatChannels, renameWebChat, setWebChatTitle, autoTitledWebChats, setBytesPerToken, webChatSummary, saveWebChatSummary, setWebChatEffort, setChatProject, webChatsInProject, touchWebChat, markWebChatDeleted, deleteChatRows, type WebChatRow } from '../clients/web/web-chat-store.js';
+import { insertWebChat, getWebChat, listWebChats, liveWebChatChannels, renameWebChat, setWebChatTitle, autoTitledWebChats, setBytesPerToken, webChatSummary, saveWebChatSummary, setWebChatEffort, setWebChatPro, setChatProject, webChatsInProject, touchWebChat, markWebChatDeleted, deleteChatRows, type WebChatRow } from '../clients/web/web-chat-store.js';
 import { isPrivateChannel } from '../private-chat.js';
 import type { ShareMessageRange, ShareMessageResult, ShareRow } from '../shares.js';
 import type { InboxItem } from '../inbox.js';
@@ -503,6 +503,7 @@ export class PostgresStore implements UserInstructionsStore, ProjectStore {
     async webChatSummary(chat: string): Promise<{ throughMessage: string; throughTimestamp: number; summary: string } | undefined> { return webChatSummary(this.db, chat); }
     async saveWebChatSummary(chat: string, row: { throughMessage: string; throughTimestamp: number; summary: string; runId: string }): Promise<void> { return saveWebChatSummary(this.db, chat, row); }
     async setWebChatEffort(id: string, effort: Effort | null): Promise<void> { return setWebChatEffort(this.db, id, effort); }
+    async setWebChatPro(id: string, pro: boolean): Promise<void> { return setWebChatPro(this.db, id, pro); }
     async setChatProject(id: string, project: string | null, at: number): Promise<void> { return setChatProject(this.db, id, project, at); }
     async touchWebChat(id: string, updated: number): Promise<void> { return touchWebChat(this.db, id, updated); }
     /** Deletes a private chat: its runs, events and queue rows, then its messages. The row stays, marked deleted. */

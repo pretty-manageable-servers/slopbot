@@ -24,7 +24,8 @@ const run = z.string().min(1);                   // one model round
 
 export const EngineEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turn }),
-  z.object({ type: z.literal("round.start"), turn, run }),
+  // purpose: set for the runs of a Pro turn that are not an ordinary reply round.
+  z.object({ type: z.literal("round.start"), turn, run, purpose: z.enum(["draft", "judge", "helper", "wrap_up"]).optional() }),
   z.object({ type: z.literal("text.delta"), turn, run, text: z.string() }),
   z.object({ type: z.literal("thinking.delta"), turn, run, text: z.string() }),
   z.object({ type: z.literal("tool.input"), turn, run, call: CallId, name: z.string(), text: z.string() }),
@@ -33,6 +34,8 @@ export const EngineEvent = z.discriminatedUnion("type", [
     result: z.string().max(500).optional(),       // MAX_RESULT_CHARS, src/web-transcripts.ts
     reason: z.string().max(2000).optional(), code: z.string().optional(),
     parent: CallId.optional(), durationMs: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("pro.status"), turn, run, phase: z.enum(["working", "drafting", "judging", "wrapping_up"]),
+    helpersRunning: z.number().int().nonnegative(), drafts: z.number().int().nonnegative() }),
   z.object({ type: z.literal("turn.end"), turn, status: z.enum(["done", "failed", "interrupted"]) }),
   z.object({ type: z.literal("message.upsert"), message: ChatMessage }),
   z.object({ type: z.literal("message.delete"), id: z.string() }),

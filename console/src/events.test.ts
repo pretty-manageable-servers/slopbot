@@ -1,6 +1,6 @@
 import type { EngineEnvelope, EngineEvent } from "@slopbot/contracts";
 import { describe, expect, test } from "vitest";
-import { STOPPED_KIND, WAKE_KIND, applyEngineEvent, chatMessages, emptyChat, loadTurns, pendingSend, repliesOf, runTurnsOf, toKitMessage, unloadedReplies, withLoadedTurns, withPending, type BotMessage, type ChatState } from "./events";
+import { DRAFT_KIND, STOPPED_KIND, WAKE_KIND, applyEngineEvent, chatMessages, emptyChat, loadTurns, pendingSend, proLine, proProgress, repliesOf, runTurnsOf, toKitMessage, unloadedReplies, withLoadedTurns, withPending, type BotMessage, type ChatState } from "./events";
 
 const conversation = { server: "s1", channel: "c1" };
 let seq = 0;
@@ -200,5 +200,51 @@ describe("Bud wake prompts", () => {
 
   test("a message the user typed is a normal user message", () => {
     expect(toKitMessage(message({ id: "chat-1", text: "Trigger: timer" }), "c1")).toMatchObject({ role: "user", parts: [{ type: "text" }] });
+  });
+});
+
+describe("Pro progress", () => {
+  const started: EngineEvent[] = [{ type: "turn.start", turn: "m1" }, { type: "round.start", turn: "m1", run: "r1" }];
+  test("a streaming Pro turn gives the progress line, which goes away at the turn end", () => {
+    const state = foldEvents([...started, { type: "pro.status", turn: "m1", run: "r1", phase: "working", helpersRunning: 2, drafts: 3 }]);
+    const status = proProgress(state);
+    expect(status && proLine(status)).toEqual({ title: "Pro thinking · 3 drafts", phase: "Working · 2 helpers" });
+    expect(proProgress(foldEvents([{ type: "turn.end", turn: "m1", status: "done" }], state))).toBeUndefined();
+  });
+  test("a turn without Pro has no progress line", () => {
+    expect(proProgress(foldEvents(started))).toBeUndefined();
+  });
+});
+
+describe("a Pro turn", () => {
+  const events: EngineEvent[] = [
+    { type: "turn.start", turn: "m1" },
+    { type: "text.delta", turn: "m1", run: "lead", text: "lead draft" },
+    { type: "pro.status", turn: "m1", run: "lead", phase: "drafting", helpersRunning: 0, drafts: 3 },
+    { type: "round.start", turn: "m1", run: "d2", purpose: "draft" },
+    { type: "text.delta", turn: "m1", run: "d2", text: "second" },
+    { type: "round.start", turn: "m1", run: "j", purpose: "judge" },
+    { type: "text.delta", turn: "m1", run: "j", text: "final answer" },
+    { type: "turn.end", turn: "m1", status: "done" },
+  ];
+  const saved = message({ id: "m2", text: "final answer", slopbot: true, runIds: ["lead"], turn: "m1", timestamp: 2000 });
+
+  test("the chat ends with the judge answer as the only reply text, drafts are run-view steps, live and after reload", async () => {
+    const live = chatMessages(foldEvents([...events, { type: "message.upsert", message: saved }]));
+    const page = emptyChat([toKitMessage(saved, "c1")], repliesOf([saved]), runTurnsOf([saved]));
+    const reloaded = withLoadedTurns(page, await loadTurns(page, ["m2"], { turnEvents: async () => events.map((event) => ({ event, at: 1 })) }));
+    for (const messages of [live, chatMessages(reloaded)]) {
+      expect(messages.map((m) => m.id)).toEqual(["m2"]);
+      const parts = messages[0]!.parts;
+      expect(parts.filter((p) => p.type === "text").map((p) => p.type === "text" && p.text)).toEqual(["final answer"]);
+      expect(parts.filter((p) => p.type === "custom").map((p) => p.type === "custom" && [p.kind, p.data])).toEqual([[DRAFT_KIND, { label: "Draft 1" }], [DRAFT_KIND, { label: "Draft 2" }]]);
+    }
+    expect(chatMessages(reloaded)).toEqual(live);
+  });
+
+  test("while streaming, the lead text is Draft 1 and the judge text is the reply text", () => {
+    const state = foldEvents(events.slice(0, -1));
+    const parts = chatMessages(state)[0]!.parts;
+    expect(parts.map((p) => (p.type === "custom" ? `${p.kind}:${p.text}` : p.type === "text" ? `text:${p.text}` : p.type))).toEqual([`${DRAFT_KIND}:lead draft`, `${DRAFT_KIND}:second`, "text:final answer"]);
   });
 });

@@ -26,9 +26,9 @@ export const session: Session = {
 };
 
 export const chats: ChatSummary[] = [
-  { id: "c1", title: "Why is my Postgres slow", updated: NOW - HOUR, effort: "medium" },
-  { id: "c2", title: "Birthday message for Sam", updated: NOW - 26 * HOUR, effort: "low" },
-  { id: "c3", title: "A very long chat title that does not fit in the drawer at all, not even close", updated: NOW - 80 * HOUR, effort: "xhigh" },
+  { id: "c1", title: "Why is my Postgres slow", updated: NOW - HOUR, effort: "medium", pro: false },
+  { id: "c2", title: "Birthday message for Sam", updated: NOW - 26 * HOUR, effort: "low", pro: false },
+  { id: "c3", title: "A very long chat title that does not fit in the drawer at all, not even close", updated: NOW - 80 * HOUR, effort: "xhigh", pro: false },
 ];
 
 // Projects. The limits are the bot's defaults; `projectLimits` is what the list and the upload checks read.
@@ -51,7 +51,7 @@ export const projectFiles: ProjectFile[] = [
 export const projectDetail: ProjectDetail = {
   project: projectOne,
   files: projectFiles,
-  chats: [{ id: "c1", title: "Why is my Postgres slow", updated: NOW - HOUR, effort: "medium", project: "p1" }],
+  chats: [{ id: "c1", title: "Why is my Postgres slow", updated: NOW - HOUR, effort: "medium", pro: false, project: "p1" }],
   usedBytes: 1.7 * MB_BYTES,
 };
 export const projectMemories: ProjectMemoryView[] = [

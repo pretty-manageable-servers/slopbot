@@ -1,5 +1,5 @@
 import { logError } from "./errors.js";
-import type { Json, Message, ModelEvent } from "./domain.js";
+import type { Json, Message, ModelEvent, Prompt } from "./domain.js";
 import type { ToolActivity } from "./tool-activity.js";
 import { transcriptSwitchOn } from "./server-tools.js";
 import type { MemberDirectory, MemberProfile } from "./member-directory.js";
@@ -162,12 +162,13 @@ export function publishMessageDelete(server: string, channel: string, id: string
   engineEvents.publish({ server, channel }, { type: "message.delete", id });
 }
 
-/** Called by EventJournal when a model run starts. Only reply runs are shown live. */
-export function publishRunStart(message: Message, runId: string): void {
-  engineEvents.publish({ server: message.server, channel: message.channel }, { type: "round.start", turn: message.id, run: runId });
+/** Called by EventJournal when a model run starts. Only reply runs and the Pro draft and judge runs are shown live. The purpose of a Pro run is sent with it. */
+export function publishRunStart(message: Message, runId: string, purpose?: Prompt["purpose"]): void {
+  const shown = purpose === "draft" || purpose === "judge" || purpose === "wrap_up" || purpose === "helper" ? purpose : undefined;
+  engineEvents.publish({ server: message.server, channel: message.channel }, { type: "round.start", turn: message.id, run: runId, ...(shown ? { purpose: shown } : {}) });
 }
 
-/** Called by EventJournal for each model event. Only text and thinking are shown live. */
+/** Called by EventJournal for each model event. Text, thinking, tool input and Pro status are shown live. */
 export function publishModelEvent(message: Message, runId: string, event: ModelEvent): void {
   const conversation = { server: message.server, channel: message.channel };
   if (event.kind === "text") {
@@ -181,6 +182,11 @@ export function publishModelEvent(message: Message, runId: string, event: ModelE
     if (text) {
       engineEvents.publish(conversation, { type: "thinking.delta", turn: message.id, run: runId, text });
     }
+    return;
+  }
+  if (event.kind === "pro_status") {
+    const { phase, helpersRunning, drafts } = event.payload;
+    engineEvents.publish(conversation, { type: "pro.status", turn: message.id, run: runId, phase, helpersRunning, drafts });
     return;
   }
   if (event.kind === "tool_input") {
