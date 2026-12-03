@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SQLiteStore } from '../src/adapters/sqlite.js';
-import { objectStorageTool, UserFileStorage, MAX_STORED_FILE_BYTES, type ObjectStorageProvider } from '../src/object-storage.js';
+import { objectStorageTool, readHint, UserFileStorage, MAX_STORED_FILE_BYTES, type ObjectStorageProvider } from '../src/object-storage.js';
 import { ToolRegistry, ToolError, UncertainActionError, type ToolArgs, type ToolContext } from '../src/tools.js';
 import type { SandboxProvider } from '../src/sandbox.js';
 const alice = '111111111111111111', bob = '222222222222222222';
@@ -218,4 +218,10 @@ test('the read hint quotes a sandbox path with spaces and quotes', async t => {
   registry.register(objectStorageTool({ ...f.services, resolveAttachment: async () => ({ ...f.source, attachments: [{ name: "CSCD01 notes's.pdf", url: 'https://cdn.discordapp.com/n', contentType: 'application/pdf' }] }), store: f.store, provider, profile: { home: '/home/user' } as never }));
   const text = (await registry.invokeResult(message, 'file_store', { action: 'read' }, 'read-spaces', 'agent')).text;
   assert.ok(text.includes("pdftotext -layout '/home/user/CSCD01 notes'\\''s.pdf' - | rg"), text);
+});
+
+test("read hints name a tool that can read the file type", () => {
+  assert.match(readHint({ path: "a/Budget 2026.xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, "/home/user/Budget 2026.xlsx"), /^python3 -c '.*read_excel\(sys\.argv\[1\].*' '\/home\/user\/Budget 2026\.xlsx'$/);
+  assert.match(readHint({ path: "notes.odt", contentType: "application/vnd.oasis.opendocument.text" }, "/home/user/notes.odt"), /^pandoc /);
+  assert.match(readHint({ path: "blob.bin", contentType: "application/octet-stream" }, "/home/user/blob.bin"), /file '\/home\/user\/blob\.bin'/);
 });
