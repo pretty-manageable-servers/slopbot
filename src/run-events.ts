@@ -162,9 +162,14 @@ export function publishMessageDelete(server: string, channel: string, id: string
   engineEvents.publish({ server, channel }, { type: "message.delete", id });
 }
 
-/** Called by EventJournal when a model run starts. Only reply runs and the Pro draft and judge runs are shown live. The purpose of a Pro run is sent with it. */
+/** The purpose a round.start event carries: only the Pro runs that are not an ordinary reply round have one. */
+export function roundPurpose(purpose: string | undefined): "draft" | "judge" | "wrap_up" | "helper" | undefined {
+  return purpose === "draft" || purpose === "judge" || purpose === "wrap_up" || purpose === "helper" ? purpose : undefined;
+}
+
+/** Called by EventJournal when a model run starts. Only reply runs and the Pro draft and judge runs are shown live. */
 export function publishRunStart(message: Message, runId: string, purpose?: Prompt["purpose"]): void {
-  const shown = purpose === "draft" || purpose === "judge" || purpose === "wrap_up" || purpose === "helper" ? purpose : undefined;
+  const shown = roundPurpose(purpose);
   engineEvents.publish({ server: message.server, channel: message.channel }, { type: "round.start", turn: message.id, run: runId, ...(shown ? { purpose: shown } : {}) });
 }
 

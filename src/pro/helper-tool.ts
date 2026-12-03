@@ -45,10 +45,11 @@ export function helperTool(registry: ToolRegistry, deps: HelperDeps): ToolDefini
     async execute(context, args) {
       const message = context.message;
       if (message.pro !== true) throw new ToolError("helper_run is only available in Pro mode.");
-      const started = now(), deadline = started + PRO_TIME_LIMIT_MS;
+      const deadline = now() + PRO_TIME_LIMIT_MS;
       const parentSignal = context.invocation?.signal;
       const timeout = AbortSignal.timeout(PRO_TIME_LIMIT_MS);
       const signal = parentSignal ? AbortSignal.any([parentSignal, timeout]) : timeout;
+      const abortReason = () => parentSignal?.aborted ? "stopped" : "time limit reached";
       const who = attribution(message);
       const tools = registry.readOnly().schemas(message);
       let prefix: PromptItem[] = [{ role: "system", content: SYSTEM }];
@@ -65,7 +66,7 @@ export function helperTool(registry: ToolRegistry, deps: HelperDeps): ToolDefini
         return { text: cutText(body, HELPER_RESULT_MAX_CHARS), sources: [...sources.values()] };
       };
       const stopReason = async (): Promise<string | undefined> => {
-        if (signal.aborted) return parentSignal?.aborted ? "stopped" : "time limit reached";
+        if (signal.aborted) return abortReason();
         if (now() >= deadline) return "time limit reached";
         if ((await deps.usage?.overLimitAfterAutoReset(who))?.over) return "usage limit reached";
         return undefined;
@@ -89,7 +90,7 @@ export function helperTool(registry: ToolRegistry, deps: HelperDeps): ToolDefini
           if (!signal.aborted) throw error;
         }
         const text = chunks.join("");
-        if (signal.aborted) return finish(text || partial, parentSignal?.aborted ? "stopped" : "time limit reached");
+        if (signal.aborted) return finish(text || partial, abortReason());
         const calls = native === undefined ? undefined : parseToolCalls(JSON.stringify({ tool_calls: native }));
         if (!calls) return finish(text.trim() || "The helper returned no findings.");
         partial = text || partial;
