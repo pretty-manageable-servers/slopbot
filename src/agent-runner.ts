@@ -353,7 +353,11 @@ export class AgentRunner {
       }
       if (nextStep(machine.state).kind === "stream") await step({ type: "StreamFailed" });
       throw error;
-    } finally { this.active.delete(key); this.services.usage?.takeAutoResets(attribution(message)); }
+    } finally {
+      this.active.delete(key);
+      // Auto-resets are tallied under the Pro attribution. pro_enable can upgrade the run after it starts, so always clear that key.
+      this.services.usage?.takeAutoResets(attribution({ ...message, pro: true }));
+    }
   }
 
   private async runActive(initial: Message, machine: HarnessMachine, step: (event: HarnessEvent) => Promise<void>, signal: AbortSignal, taskKey?: string, partial?: string, steered: Message[] = []): Promise<Reply> {
