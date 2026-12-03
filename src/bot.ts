@@ -39,6 +39,8 @@ export interface ChatGateway {
   reply(message: Message, text: string, deliveryId?: string, activity?: readonly import("./tool-activity.js").ToolActivity[], ui?: import("./ui/schema.js").UiDocument): Promise<readonly Message[]>;
   createTaskThread(message: Message, name: string): Promise<string>;
   typing(channel: string): () => void;
+  /** Called after the reply is linked and saved in the store. Not awaited; must not reject. */
+  replySaved?(message: Message): void;
 }
 
 export interface TaskRegistry {
@@ -436,6 +438,7 @@ export class Bot {
       await this.store.ingest({ ...sent, addressed: false });
       this.options.participation?.recordReply?.(message, sent);
     }
+    try { this.gateway.replySaved?.(message); } catch (error) { logError("reply_saved_hook_failed", error, { stage: "reply saved", server: message.server }); }
   }
 }
 

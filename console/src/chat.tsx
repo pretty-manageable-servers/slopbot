@@ -1,6 +1,6 @@
 // One private chat on screen: the saved messages, then the bot's live stream folded into kit messages.
 import { AttachButton, AttachmentRow, Button, ChatHeader, ChatView, DictationButton, EmptyState, ModelPicker, SidebarToggle, useAttachments } from "agentic-ui-kit";
-import { Button as LibraryButton, Menu, MenuItem, MenuList, MenuSeparator, MenuTrigger, Switch, Tooltip } from "slop-ui-components";
+import { Button as LibraryButton, Menu, MenuItem, MenuList, MenuSeparator, MenuTrigger, PHONE_QUERY, Switch, Tooltip, useMediaQuery } from "slop-ui-components";
 import { ChevronsUpDown, Folder, Info, Paperclip, Share, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
@@ -70,6 +70,7 @@ interface ChatProps {
 
 /** One private chat: the saved messages and the live stream, with the composer. A chat without an `id` is new. */
 export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent, project, projects, onMove }: ChatProps) {
+  const phone = useMediaQuery(PHONE_QUERY);
   const server = useServer();
   const [pending, setPending] = useState(() => (id ? pendingSends.get(id) : undefined));
   // A new chat's first send shows at once, not after a loader.
@@ -208,6 +209,16 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
     });
   };
 
+  // The Pro switch and model picker sit in the composer's toolbar; on a phone there is no room, so they go in a row under it.
+  const modelControls = (
+    <>
+      <Tooltip content="Pro thinks longer, uses helpers and checks 3 drafts. It uses 2x usage.">
+        <span className="inline-flex"><Switch aria-label="Pro" isSelected={pro} onChange={onPro}>Pro</Switch></span>
+      </Tooltip>
+      <ModelPicker models={MODELS} model="pangaea" onModelChange={() => {}} effort={effort} onEffortChange={onEffort} effortNote="More effort thinks longer and uses more of your limit." />
+    </>
+  );
+
   if (error) return <PageNote>{error}</PageNote>;
   if (!state) return <PageLoading />;
   return (
@@ -277,15 +288,12 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
         trailing: (
           <>
             {dictation.supported && <DictationButton onPress={dictation.start} />}
-            <Tooltip content="Pro thinks longer, uses helpers and checks 3 drafts. It uses 2x usage.">
-              <span className="inline-flex"><Switch aria-label="Pro" isSelected={pro} onChange={onPro}>Pro</Switch></span>
-            </Tooltip>
-            <ModelPicker models={MODELS} model="pangaea" onModelChange={() => {}} effort={effort} onEffortChange={onEffort} effortNote="More effort thinks longer and uses more of your limit." />
+            {!phone && modelControls}
           </>
         ),
       }}
-      emptyState={(composer) => <EmptyState icon={<Logo size={40} />} greeting="What can Slopbot do for you?">{composer}<Disclaimer /></EmptyState>}
-      disclaimer={<Disclaimer />}
+      emptyState={(composer) => <EmptyState icon={<Logo size={40} />} greeting="What can Slopbot do for you?">{composer}{phone && <div className="mt-2 flex items-center justify-center gap-3">{modelControls}</div>}<Disclaimer /></EmptyState>}
+      disclaimer={<>{phone && <div className="mb-1 flex items-center justify-center gap-3">{modelControls}</div>}<Disclaimer /></>}
     />
     <input
       ref={fileInput}

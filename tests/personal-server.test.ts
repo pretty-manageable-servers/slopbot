@@ -6,6 +6,7 @@ import { loadConfig } from "../src/config.js";
 import type { Message } from "../src/domain.js";
 import type { Directory } from "../src/engine/api.js";
 import { PERSONAL_SERVER } from "../src/personal.js";
+import { ChatTitles } from "../src/chat-titles.js";
 import { PersonalServer } from "../src/personal-server.js";
 import { privateChannel } from "../src/private-chat.js";
 import { createUsageMeter } from "../src/usage-meter.js";
@@ -72,4 +73,39 @@ test("tool access never asks the Discord directory about the personal workspace"
   t.after(() => store.close());
   const message: Message = { id: "m1", server: PERSONAL_SERVER, channel: chat, author: user, text: "hello", addressed: true, timestamp: Date.now() };
   assert.equal(await personal.workspace.tools.checkAccess(message, "file_store"), false);
+});
+
+test("a reply in a personal-space web chat gets a model title", async t => {
+  const store = new SQLiteStore();
+  const config = loadConfig({ DISCORD_BOT_TOKEN: "test-only", LLM_MODE: "mock" });
+  const llm = { async *stream(prompt: unknown) {
+    const titling = JSON.stringify(prompt).includes("Write a title");
+    yield { kind: "text" as const, payload: { text: titling ? "Greeting chat" : "Hello from the engine." } };
+  } };
+  const usage = createUsageMeter(config, store);
+  const titles = new ChatTitles(store, llm as never, usage);
+  const saved: string[] = [];
+  let titled: Promise<void> = Promise.resolve();
+  const personal = new PersonalServer({
+    config, store, llm: llm as never, usage, access: new ChannelAccess({ facts: async () => undefined }),
+    team: { canEdit: async () => false } as never, directory: { isMember: async () => false, canManage: async () => false } as unknown as Directory,
+    chatReplied: async message => {
+      saved.push(...(await store.recentChannelMessages(PERSONAL_SERVER, chat, 10)).map(m => m.text));
+      titled = titles.replied(message);
+      await titled;
+    },
+  });
+  t.after(async () => { await personal.stop(); store.close(); });
+  await store.insertWebChat({ id: "abc", server: PERSONAL_SERVER, owner: user, title: "hello", created: 1, updated: 1, deleted: false, storageServer: null, titleSource: "auto" });
+  await personal.ready("bot");
+  // The web chat service saves the user message before it submits it.
+  const ask: Message = { id: "m1", server: PERSONAL_SERVER, channel: chat, author: user, text: "hello", addressed: true, timestamp: Date.now() };
+  await store.ingest({ ...ask, isBot: false, authorName: "Alice" });
+  await personal.workspace.submit(ask);
+  await personal.workspace.worker.idle();
+  await titled;
+  const row = await store.webChat("abc");
+  assert.ok(saved.includes("Hello from the engine."), "the hook fires after the reply is in the store");
+  assert.equal(row?.title, "Greeting chat");
+  assert.equal(row?.titleSource, "model");
 });

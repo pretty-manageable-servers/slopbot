@@ -51,6 +51,7 @@ export default function McpConnections() {
         actions={<Button variant="outline" size="sm" onPress={() => setAdding(true)}>Add</Button>}
       >
         <DataTable
+          phoneLayout="cards"
           aria-label="MCP connections"
           rows={mcp.connections}
           rowKey={(c) => c.id}

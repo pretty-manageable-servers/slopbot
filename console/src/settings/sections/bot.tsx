@@ -138,6 +138,7 @@ function WebKeysGroup({ edit }: { edit: boolean }) {
         <Badge tone={webKeys.enabled ? "success" : "warning"}>{webKeys.enabled ? "On" : "Off"}</Badge>
       </SettingsRow>
       <DataTable
+        phoneLayout="cards"
         aria-label="Web search keys"
         rows={webKeys.keys}
         rowKey={(key) => key.id}

@@ -5,6 +5,7 @@ import { startAttachLinkSweep, type AttachQueue } from "./attach-file.js";
 import { startCodeMaintenance } from "./code-maintenance.js";
 import { randomUUID } from "node:crypto";
 import { ToolError, logError } from "./errors.js";
+import type { Message } from "./domain.js";
 import { isDirectMessageChannel, isPrivateChannel } from "./private-chat.js";
 import { PERSONAL_SERVER } from "./personal.js";
 import { LocalDiskStorage } from "./web-chat-images.js";
@@ -37,7 +38,8 @@ export interface PersonalDmPorts extends Pick<WorkspacePorts, "reply" | "typing"
 export interface PersonalServerDeps { config: Config; store: RuntimeStore; llm: LLM; usage: UsageMeter; access: ChannelAccess;
   team: Pick<TeamAdmins, "canEdit">; directory: Directory; images?: S3StorageProvider; degraded?: DegradedRouting; dm?: PersonalDmPorts;
   /** INCOGNITO_SERVER for private chats. Default PERSONAL_SERVER. */ server?: string;
-  /** Where Bud sends activity updates (Discord DMs). Default: nowhere. */ notifier?: Notifier }
+  /** Where Bud sends activity updates (Discord DMs). Default: nowhere. */ notifier?: Notifier;
+  /** Called after a web chat reply is saved (chat titles). */ chatReplied?: (message: Message) => Promise<void> | void }
 
 /** Bud's backend for the console, plus the Gate (the Discord buttons call it). */
 export interface AssistantHandle { backend: AssistantBackend; gate: Gate; store: AssistantSqlStore; limits(): Promise<AssistantLimits> }
@@ -68,13 +70,14 @@ export class PersonalServer {
     const { dm } = deps;
     // The workspace reads ports.gateway while it is built, before this.workspace exists, so the queue is reached late.
     const lateQueue = { take: (run: string) => this.workspace.attachQueue.take(run) } as AttachQueue;
-    const web = () => this.web ??= new WebChatGateway(deps.store, server, { queue: lateQueue, storage: deps.images ?? new LocalDiskStorage() });
+    const web = () => this.web ??= new WebChatGateway(deps.store, server, { queue: lateQueue, storage: deps.images ?? new LocalDiskStorage() }, deps.chatReplied);
     const needDm = (): PersonalDmPorts => { if (!dm) throw new ToolError(DM_UNAVAILABLE); return dm; };
     const gatewayFor = (channel: string): ChatGateway => isDirectMessageChannel(channel) ? needDm().gateway : web();
     const gateway: ChatGateway = {
       reply: (message, text, id, activity, ui) => gatewayFor(message.channel).reply(message, text, id, activity, ui),
       createTaskThread: () => web().createTaskThread(),
       typing: channel => gatewayFor(channel).typing(channel),
+      replySaved: message => { if (!isDirectMessageChannel(message.channel)) web().replySaved(message); },
       react: async (message, emoji) => { await gatewayFor(message.channel).react?.(message, emoji); },
     };
     this.ports = {

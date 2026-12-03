@@ -77,7 +77,7 @@ async function main(): Promise<void> {
   // Bud's DMs: the notifier's buttons call the gate, which exists only once the personal workspace is built.
   const assistantGate = { execute: (id: string, user: string, always: boolean) => personal.assistant!.gate.execute(id, user, always), deny: (id: string, user: string) => personal.assistant!.gate.deny(id, user) };
   const notifier = new DiscordAssistantNotifier({ store: { settings: user => personal.assistant!.store.settings(user), approval: id => personal.assistant!.store.approval(id) }, send: (user, payload) => discord.sendDm(user, payload), consoleUrl: webOptions ? `${webOptions.origin}/console` : '', gate: assistantGate });
-  const personal: PersonalServer = new PersonalServer({ notifier, config, store, llm: serverLlm, usage: discord.usage, access: discord.access, team: discord.team, directory: discord.directory, ...(discord.images ? { images: discord.images } : {}), ...(routing ? { degraded: routing } : {}) });
+  const personal: PersonalServer = new PersonalServer({ chatReplied: message => titles.replied(message), notifier, config, store, llm: serverLlm, usage: discord.usage, access: discord.access, team: discord.team, directory: discord.directory, ...(discord.images ? { images: discord.images } : {}), ...(routing ? { degraded: routing } : {}) });
   discord.engine.add(PERSONAL_SERVER, discord.botReady.then(async botUser => { await personal.ready(botUser); return personal.workspace; }));
   discord.setAssistantButtons((customId, clicker, reply) => notifier.handleButton(customId, clicker, reply));
   if (personal.assistant) {

@@ -132,6 +132,7 @@ function ModelPrices({ canEdit }: { canEdit: boolean }) {
       description={`Dollars per 1 million tokens, for all servers. Each model starts at its default: the configured price, or the fallback (${priceLabel(fallback.input)} input, ${priceLabel(fallback.cached_input)} cached input, ${priceLabel(fallback.output)} output) when none is set.`}
     >
       <DataTable
+        phoneLayout="cards"
         aria-label="Model prices"
         rows={data.models}
         rowKey={(row) => row.model}
@@ -355,8 +356,9 @@ function TotalUsage() {
   ];
   return (
     <SettingsGroup title="Total usage" description="Lifetime totals for every server. Total tokens is input (uncached) plus input (cached) plus output. The server and model tables show the top 10 by cost.">
-      <DataTable aria-label="Total usage, all servers" rows={[total]} rowKey={() => "all"} columns={numbers.slice(0, 3)} />
+      <DataTable phoneLayout="cards" aria-label="Total usage, all servers" rows={[total]} rowKey={() => "all"} columns={numbers.slice(0, 3)} />
       <DataTable
+        phoneLayout="cards"
         aria-label="Usage by server"
         rows={data.servers}
         rowKey={(row) => row.server}
@@ -364,6 +366,7 @@ function TotalUsage() {
         columns={[{ id: "server", header: "Server", cell: (row) => <span className="flex items-center gap-2"><Avatar name={row.name} src={iconUrl(row.icon) ?? undefined} className="size-5 rounded-md" />{row.name}</span> }, ...numbers]}
       />
       <DataTable
+        phoneLayout="cards"
         aria-label="Usage by model"
         rows={data.models}
         rowKey={(row) => row.model}
