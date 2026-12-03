@@ -1,4 +1,4 @@
-import { Surface } from "@slopbot/contracts";
+import { Surface, type ProStatus } from "@slopbot/contracts";
 import type { AssistantRunTag } from "./assistant/types.js";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -77,24 +77,9 @@ export interface Prompt {
   readonly tools?: readonly ModelTool[];
 }
 
-export type ProPhase = "working" | "drafting" | "judging" | "wrapping_up";
-
-/** The live progress of a Pro run. Only the first three fields are always set. Live only: it is never stored. */
-export interface ProStatusPayload {
-  readonly phase: ProPhase; readonly helpersRunning: number; readonly drafts: number;
-  /** While drafting: how many of `drafts` are finished. */
-  readonly draftsDone?: number;
-  /** When the run started, in ms since the epoch. */
-  readonly startedAt?: number;
-  /** The lead's model round, counted from 1. */
-  readonly round?: number;
-  /** One line about the lead's reasoning, from a small model call. */
-  readonly summary?: string;
-  /** The step in progress, such as `shell: "pnpm test"`. */
-  readonly now?: string;
-  /** The last few finished steps, such as "read 3 files". */
-  readonly recent?: readonly string[];
-}
+/** The live progress of a Pro run. Live only: it is never stored. */
+export type ProStatusPayload = ProStatus;
+export type ProPhase = ProStatus["phase"];
 
 export type ModelEvent =
   | { readonly kind: "text"; readonly payload: { readonly text: string } }

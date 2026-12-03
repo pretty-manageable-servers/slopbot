@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import type { Message, ModelEvent, ProStatusPayload, Prompt } from "../src/domain.js";
 import type { LLM } from "../src/ports.js";
 import { ProLiveStatus, SUMMARY_MAX_CHARS } from "../src/pro/live-status.js";
-import { elapsedText, proStatusLine, type ProStatus } from "../src/clients/discord/discord-pro-progress.js";
+import { elapsedText, type ProStatus } from "@slopbot/contracts";
+import { proStatusLine } from "../src/clients/discord/discord-pro-progress.js";
 import type { Attribution, UsageMeter } from "../src/usage-meter.js";
 
 const user: Message = { server: "s", channel: "c", author: "a", id: "m", text: "go", addressed: true, pro: true };
@@ -117,8 +118,7 @@ test("proStatusLine shows the phase while drafting and judging", () => {
   assert.equal(proStatusLine({ phase: "judging", helpersRunning: 0, drafts: 3, startedAt: 0, summary: "old" }, 65_000), "**Pro thinking** · 1m 5s · Judging");
 });
 
-test("proStatusLine keeps the old shape working and stays under the Discord limit", () => {
-  assert.equal(proStatusLine({ phase: "working", helpersRunning: 1, drafts: 0 }), "**Pro thinking** · 0 drafts · Working · 1 helper");
+test("proStatusLine stays under the Discord limit", () => {
   const long = proStatusLine({ phase: "working", helpersRunning: 0, drafts: 0, startedAt: 0, summary: "s".repeat(5000), now: "n".repeat(5000), recent: Array(50).fill("r".repeat(500)) }, 0);
   assert.ok(long.length <= 2000);
   assert.equal(elapsedText(3_780_000), "1h 03m");

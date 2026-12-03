@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ToolStatus, type EngineEvent } from "./events.js";
+import { mergeProStatus, type ProStatus } from "./pro-status.js";
 
 type ToolStatusEvent = Extract<EngineEvent, { type: "tool.status" }>;
 
@@ -23,11 +24,6 @@ export interface ThinkingPart { readonly kind: "thinking"; readonly text: string
 export interface TextPart { readonly kind: "text"; readonly text: string; readonly label?: string; readonly run?: string }
 
 export type TurnPart = TextPart | ThinkingPart | ToolPart;
-
-export interface ProStatus {
-  readonly phase: "working" | "drafting" | "judging" | "wrapping_up"; readonly helpersRunning: number; readonly drafts: number;
-  readonly draftsDone?: number; readonly startedAt?: number; readonly round?: number; readonly summary?: string; readonly now?: string; readonly recent?: readonly string[];
-}
 
 export interface TurnView {
   readonly turn: string;
@@ -72,16 +68,9 @@ export function reduceTurn(view: TurnView | undefined, event: EngineEvent, at?: 
       return { ...base, parts: editTool(endThinking(base.parts, at), event.call, event.name, part => ({ ...part, inputText: part.inputText + event.text })) };
     case "tool.status":
       return { ...base, parts: editTool(endThinking(base.parts, at), event.call, event.name, part => toolStatusPart(part, event)) };
-    case "pro.status": {
-      // The drafting and judging events carry no extras, so the start, round and summary of the run stay from the last event that had them.
-      const { startedAt, round, summary } = base.pro ?? {};
-      const pro: ProStatus = { ...(startedAt !== undefined ? { startedAt } : {}), ...(round !== undefined ? { round } : {}), ...(summary ? { summary } : {}),
-        phase: event.phase, helpersRunning: event.helpersRunning, drafts: event.drafts,
-        ...(event.draftsDone !== undefined ? { draftsDone: event.draftsDone } : {}), ...(event.startedAt !== undefined ? { startedAt: event.startedAt } : {}), ...(event.round !== undefined ? { round: event.round } : {}), ...(event.summary ? { summary: event.summary } : {}),
-        ...(event.now ? { now: event.now } : {}), ...(event.recent ? { recent: event.recent } : {}) };
+    case "pro.status":
       // The lead's streamed answer is the first draft, once the drafting phase starts.
-      return { ...base, pro, ...(event.phase === "drafting" ? { parts: labelLeadDraft(base.parts) } : {}) };
-    }
+      return { ...base, pro: mergeProStatus(base.pro, event), ...(event.phase === "drafting" ? { parts: labelLeadDraft(base.parts) } : {}) };
     case "turn.end": {
       const { pro: _pro, ...rest } = base;
       return { ...rest, status: event.status, parts: endThinking(base.parts, at) };
