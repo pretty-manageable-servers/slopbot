@@ -23,6 +23,8 @@ export interface ToolResult {
   /** Forgiving-validation changes made to the arguments, for example a clamped number. Also named in text. */
   notes?: readonly string[];
   handoff?: { threadId: string };
+  /** Set by pro_enable: the runner makes the rest of the run Pro. */
+  proUpgrade?: true;
   ui?: import('./ui/schema.js').UiDocument;
 }
 export type ToolOutput = string | ToolResult;
@@ -155,7 +157,7 @@ export interface ToolExecutor {
 export { ToolError, UncertainActionError } from "./errors.js";
 
 /** The tools the model gets as native function tools. All other tools are called from run_tools_code. */
-export const TOP_LEVEL_TOOLS = ["edit", "helper_run", "read", "run_tools_code", "shell", "task_start", "ui_publish", "voice_say", "voice_skip", "web_fetch", "web_search", "write"] as const;
+export const TOP_LEVEL_TOOLS = ["edit", "helper_run", "pro_enable", "read", "run_tools_code", "shell", "task_start", "ui_publish", "voice_say", "voice_skip", "web_fetch", "web_search", "write"] as const;
 /** Stops a run_tools_code program at a call that needs the requester to confirm it. */
 export class ConfirmationRequired extends ToolError {
   constructor(readonly call: { name: string; arguments: ToolArgs; operationId: string; parentOperationId: string }) {
@@ -217,7 +219,7 @@ function withNotes(output: ToolOutput, notes: readonly string[]): ToolResult {
 }
 
 /** Tools a helper subagent never gets, even when read-only: they start work elsewhere or talk to the user. */
-const HELPER_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(["task_start", "helper_run", "ui_publish", "voice_say", "voice_skip"]);
+const HELPER_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(["task_start", "helper_run", "pro_enable", "ui_publish", "voice_say", "voice_skip"]);
 /** Whether a helper subagent may call the tool. */
 export function helperMayCall(tool: Pick<ToolDefinition, "name" | "effect">): boolean { return tool.effect === "read" && !HELPER_EXCLUDED_TOOLS.has(tool.name); }
 
