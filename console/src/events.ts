@@ -39,8 +39,9 @@ const createdAt = (timestamp: number | null) => new Date(timestamp ?? Date.now()
 
 /** The custom part kind of a Bud wake prompt, which the chat draws as a small note. */
 export const WAKE_KIND = "wake";
-/** The custom part kind of a Pro draft in the run view. data: { label }, text: the draft. */
-export const DRAFT_KIND = "draft";
+/** The custom part kind of the Pro drafts of a turn, after the final reply. data: { drafts: { label, text }[] }. */
+export const DRAFTS_KIND = "drafts";
+export interface Draft { label: string; text: string }
 const WAKE_TRIGGER: Record<string, string> = { timer: "timer", mention: "mention", approval: "approval result", user: "your message" };
 
 /** The note's label: "daily brief" for the brief, else the trigger kinds on the prompt's "Trigger:" line. */
@@ -88,6 +89,7 @@ export function turnParts(view: TurnView): Part[] {
   const children = (call: string) => tools.filter((p) => p.parent === call);
   const known = new Set(tools.map((p) => p.call));
   const out: Part[] = [];
+  const drafts: Draft[] = [];
   const addTool = (part: (typeof tools)[number]) => {
     const id = `${view.turn}:tool:${part.call}`;
     const streaming = part.status === "streaming";
@@ -107,16 +109,21 @@ export function turnParts(view: TurnView): Part[] {
     }
     const last = index === view.parts.length - 1;
     const status = open && last ? "streaming" : "done";
-    // A Pro draft is a step of the run. The judge's text is the final answer, so it stays a text part.
+    // A Pro draft is not a reply. The judge's text is the final answer, so it stays a text part.
     if (part.kind === "text" && part.label && part.label !== JUDGE_LABEL) {
-      out.push({ type: "custom", id: `${view.turn}:${index}`, status, kind: DRAFT_KIND, data: { label: part.label }, text: part.text });
+      drafts.push({ label: part.label, text: part.text });
       return;
     }
     const durationMs = part.kind === "thinking" ? part.durationMs : undefined;
     out.push({ type: part.kind, id: `${view.turn}:${index}`, text: part.text, status, ...(durationMs !== undefined ? { durationMs } : {}) });
   });
+  // The drafts show as one fold after the final reply. While they stream, the Pro progress line carries the status.
+  const judged = view.parts.some((part) => part.kind === "text" && part.label === JUDGE_LABEL);
+  if (drafts.length && (judged || !open)) out.push(draftsPart(view.turn, drafts));
   return out;
 }
+
+const draftsPart = (turn: string, drafts: Draft[]): Part => ({ type: "custom", id: `${turn}:drafts`, status: "done", kind: DRAFTS_KIND, data: { drafts } });
 
 const VIEW_STATUS = { streaming: "streaming", done: "done", failed: "error", interrupted: "stopped" } as const;
 
@@ -133,9 +140,12 @@ const stoppedPart = (id: string): Part => ({ type: "custom", id: `${id}:stopped`
 
 /** A saved reply with the thinking and tool parts of its turn before its own parts. Its text is the reply, so the view's text is not added. */
 export function withSteps(message: Message, view: TurnView | undefined): Message {
+  const isDrafts = (part: Part) => part.type === "custom" && part.kind === DRAFTS_KIND;
   const steps = view ? turnParts(view).filter((part) => part.type !== "text") : [];
+  const drafts = steps.filter(isDrafts);
+  const before = steps.filter((part) => !isDrafts(part));
   const stopped = view?.status === "interrupted" ? [stoppedPart(message.id)] : [];
-  return steps.length || stopped.length ? { ...message, parts: [...steps, ...message.parts, ...stopped] } : message;
+  return steps.length || stopped.length ? { ...message, parts: [...before, ...message.parts, ...drafts, ...stopped] } : message;
 }
 
 /** The view of the turn a saved reply came from, when its events are known. */
