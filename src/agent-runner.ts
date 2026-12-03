@@ -439,6 +439,8 @@ export class AgentRunner {
     let compactFailed = false;
     let batchStart = 0;
     let deadline = Date.now() + PRO_TIME_LIMIT_MS;
+    // A Pro run has no round limit. Its limits are the deadline and the usage grace.
+    let maxRounds = message.pro ? Number.POSITIVE_INFINITY : this.policy.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
     let liveRunId = "";
     // The live status of a Pro run: round, steps and a reasoning summary. It starts at once for a Pro message, or when a run upgrades.
     const startLive = (): void => {
@@ -590,8 +592,6 @@ export class AgentRunner {
       await appendTurn(turn);
       if (nextStep(machine.state).kind === "hold") break;
     }
-    // A Pro run has no round limit. Its limits are the deadline and the usage grace.
-    let maxRounds = message.pro ? Number.POSITIVE_INFINITY : this.policy.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
     for (let round = 0; round <= maxRounds; round++) {
       if (signal.aborted) throw new HarnessInterrupted("Request interrupted");
       trace.push(...await pendingNotes());
