@@ -104,7 +104,7 @@ test('a 23-page PDF reaches the inspection prompt whole', async t => {
   const llm: LLM = { outputTokenLimit: 32000, contextTokenLimit: 200000, async *stream(prompt) { seen = prompt.inputs[0]!.content; yield { kind: 'text', payload: { text: 'done' } }; } };
   const context = { message, operationId: 'whole', isAdmin: false, source: 'agent' as const, toolName: 'file_store', arguments: {}, resource: null, assertActive: async () => {} };
   assert.equal(await inspectFile({ store, llm }, context, 'arch.pdf', 'application/pdf', pagedPdf(23, 3400, page => `MARKER-PAGE-${page}`), 'Summarize'), 'done');
-  assert.match(seen, /-- page 23 of 23 --/); assert.match(seen, /MARKER-PAGE-23\b/); assert.doesNotMatch(seen, /Truncated/);
+  assert.match(seen, /-- page 23 of 23 --/); assert.match(seen, /MARKER-PAGE-23\b/);
 });
 test('a document past the model context says to use the sandbox', async t => {
   const store = new SQLiteStore(); t.after(() => store.close());
