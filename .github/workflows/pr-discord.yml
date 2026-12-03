@@ -9,6 +9,12 @@ name: PR to Discord
 on:
   pull_request_target:
     types: [opened, reopened, ready_for_review]
+  # Posts a PR again by number, for example after a run that GitHub failed to start.
+  workflow_dispatch:
+    inputs:
+      number:
+        description: PR number to post
+        required: true
 
 permissions: {}
 
@@ -16,9 +22,12 @@ jobs:
   post:
     # A branch in this repo needs write access, so bot PRs (OpenCode) post too.
     if: >-
+      github.event_name == 'workflow_dispatch' ||
       github.event.pull_request.head.repo.full_name == github.repository ||
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
     steps:
       - name: Post the PR
         # A Discord error (for example a 429) must not mark the PR red.
@@ -34,7 +43,15 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
           HEAD: ${{ github.event.pull_request.head.label }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          INPUT_NUMBER: ${{ inputs.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [ -n "$INPUT_NUMBER" ]; then
+            pr=$(gh api "repos/$REPO/pulls/$INPUT_NUMBER")
+            NUMBER=$(jq -r .number <<<"$pr"); TITLE=$(jq -r .title <<<"$pr"); BODY=$(jq -r '.body // ""' <<<"$pr")
+            URL=$(jq -r .html_url <<<"$pr"); AUTHOR=$(jq -r .user.login <<<"$pr"); BASE=$(jq -r .base.ref <<<"$pr")
+            HEAD=$(jq -r .head.label <<<"$pr"); DRAFT=$(jq -r .draft <<<"$pr")
+          fi
           if [ -z "$DISCORD_WEBHOOK_URL" ]; then
             echo "DISCORD_PR_WEBHOOK is not set. Nothing posted."
             exit 0

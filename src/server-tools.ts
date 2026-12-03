@@ -346,6 +346,11 @@ export function registerServerTools(registry: ToolRegistry, services: ServerTool
       services.wakeWorker(); return retried ? "Request queued for recovery." : "That request is not failed or blocked.";
     } });
   if (services.helper) add(helperTool(registry, services.helper));
+  add({ name: "pro_enable", surface: "top", access: "member", effect: "read", retrySafe: true,
+    description: "Turn on Pro mode for this request: no round limit, up to one hour, helper subagents, and a checked final answer, at twice the usage. Call it only after the user clearly asks for Pro or deep thinking, or says yes to your offer of Pro. Never call it on your own; for a hard task you may suggest Pro in your answer instead.",
+    fields: {},
+    offered: message => message.pro !== true && !message.isBot && !message.assistant && !message.id.startsWith("command:schedule:"),
+    async execute() { return { text: "Pro mode is on for this request. You can use helper_run for parts of the job. Take the time you need.", proUpgrade: true }; } });
   const inbox = services.inbox;
   if (inbox) {
     add({ name: "inbox_add", surface: "top", description: "Put a summary in another member's inbox, when a member asks to put something in someone's inbox. Runs directly: do not call task_start first. Write a plain summary of at most 1000 characters: who said what and what the target must act on. Use the source message IDs from context.", fields: { target: { type: "string", description: "Discord user ID of the member whose inbox gets the item", required: true }, summary: { type: "string", description: "Plain summary, at most 1000 characters", required: true }, source_ids: { type: "string", description: "Comma-separated Discord message IDs that the summary covers", required: true } }, access: "member", effect: "write", execution: "inline", retrySafe: false,

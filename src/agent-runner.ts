@@ -337,9 +337,11 @@ export class AgentRunner {
     } finally { this.active.delete(key); }
   }
 
-  private async runActive(message: Message, machine: HarnessMachine, step: (event: HarnessEvent) => Promise<void>, signal: AbortSignal, taskKey?: string, partial?: string): Promise<Reply> {
+  private async runActive(initial: Message, machine: HarnessMachine, step: (event: HarnessEvent) => Promise<void>, signal: AbortSignal, taskKey?: string, partial?: string): Promise<Reply> {
+    // The run's message. pro_enable swaps in a Pro copy, so every later read of pro and every charge sees Pro.
+    let message = initial;
     const tools = this.services.tools?.snapshot?.() ?? this.services.tools;
-    const modelTools = tools?.schemas(message);
+    let modelTools = tools?.schemas(message);
     const native = modelTools !== undefined;
     const base = this.systemPrefix();
     // The sandbox line comes from the profile probed at startup. It is the same text for every run until restart.
@@ -409,7 +411,7 @@ export class AgentRunner {
     // Set when a Pro run cannot make its context fit. The next round is the wrap-up.
     let compactFailed = false;
     let batchStart = 0;
-    const deadline = Date.now() + PRO_TIME_LIMIT_MS;
+    let deadline = Date.now() + PRO_TIME_LIMIT_MS;
     let liveRunId = "";
     const proStatus = (phase: "working" | "wrapping_up", helpersRunning: number): void => { if (message.pro && liveRunId) publishModelEvent(message, liveRunId, { kind: "pro_status", payload: { phase, helpersRunning, drafts: 0 } }); };
     const compactWorkingContext = async (latestBatchStart: number): Promise<void> => {
@@ -532,6 +534,14 @@ export class AgentRunner {
         const output = toolResult(result);
         batchFailed ||= toolFailed(output);
         if (output.ui) ui = output.ui;
+        if (output.proUpgrade && !message.pro) {
+          // From here the run is Pro: no round limit, a new deadline, helpers offered, 2x.
+          message = { ...message, pro: true };
+          maxRounds = Number.POSITIVE_INFINITY;
+          deadline = Date.now() + PRO_TIME_LIMIT_MS;
+          modelTools = tools?.schemas(message);
+          proStatus("working", 0);
+        }
         await report({ id, callId: callIds[index]!, name: call.name, arguments: call.arguments, status: toolFailed(output) ? output.status as "rejected" | "failed" : output.handoff ? "delegated" : "completed", ...(toolFailed(output) ? { reason: output.reason ?? output.text } : {}), reused, ...(durationMs !== undefined ? { durationMs } : {}), ...(startedAt !== undefined ? { startedAt } : {}) });
         if (signal.aborted) throw new HarnessInterrupted("Tool execution ended after interruption; its actual result is retained");
         if (machine.state.kind === "ToolPhase" && machine.state.calls.find(call => call.id === id)?.state === "Running") {
@@ -551,7 +561,7 @@ export class AgentRunner {
       if (nextStep(machine.state).kind === "hold") break;
     }
     // A Pro run has no round limit. Its limits are the deadline and the usage grace.
-    const maxRounds = message.pro ? Number.POSITIVE_INFINITY : this.policy.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
+    let maxRounds = message.pro ? Number.POSITIVE_INFINITY : this.policy.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
     for (let round = 0; round <= maxRounds; round++) {
       if (signal.aborted) throw new HarnessInterrupted("Request interrupted");
       trace.push(...await pendingNotes());
