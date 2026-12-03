@@ -2,7 +2,7 @@
 // shared reduceTurn from the live events or from the saved ones (/turns/:turn/events). The kit message is made from
 // that view in one place (turnParts), so a reply looks the same live and loaded. A saved reply (message.upsert)
 // replaces its turn's live message and keeps the turn's thinking and tool parts before its text.
-import { reduceTurn, type EngineEnvelope, type EngineEvent, type ProStatus, type TimedEngineEvent, type TurnView } from "@slopbot/contracts";
+import { JUDGE_LABEL, reduceTurn, type EngineEnvelope, type EngineEvent, type ProStatus, type TimedEngineEvent, type TurnView } from "@slopbot/contracts";
 import { parsePartialJson, type Message, type Part, type ToolCallPart } from "agentic-ui-kit/core";
 
 /** One saved message as the bot sends it (the message of a message.upsert event). */
@@ -39,6 +39,8 @@ const createdAt = (timestamp: number | null) => new Date(timestamp ?? Date.now()
 
 /** The custom part kind of a Bud wake prompt, which the chat draws as a small note. */
 export const WAKE_KIND = "wake";
+/** The custom part kind of a Pro draft in the run view. data: { label }, text: the draft. */
+export const DRAFT_KIND = "draft";
 const WAKE_TRIGGER: Record<string, string> = { timer: "timer", mention: "mention", approval: "approval result", user: "your message" };
 
 /** The note's label: "daily brief" for the brief, else the trigger kinds on the prompt's "Trigger:" line. */
@@ -104,8 +106,14 @@ export function turnParts(view: TurnView): Part[] {
       return;
     }
     const last = index === view.parts.length - 1;
+    const status = open && last ? "streaming" : "done";
+    // A Pro draft is a step of the run. The judge's text is the final answer, so it stays a text part.
+    if (part.kind === "text" && part.label && part.label !== JUDGE_LABEL) {
+      out.push({ type: "custom", id: `${view.turn}:${index}`, status, kind: DRAFT_KIND, data: { label: part.label }, text: part.text });
+      return;
+    }
     const durationMs = part.kind === "thinking" ? part.durationMs : undefined;
-    out.push({ type: part.kind, id: `${view.turn}:${index}`, text: part.text, status: open && last ? "streaming" : "done", ...(durationMs !== undefined ? { durationMs } : {}) });
+    out.push({ type: part.kind, id: `${view.turn}:${index}`, text: part.text, status, ...(durationMs !== undefined ? { durationMs } : {}) });
   });
   return out;
 }

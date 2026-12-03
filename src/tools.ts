@@ -90,6 +90,8 @@ export interface ToolDefinition {
   needs?: readonly Capability[];
   /** Only a person's command or button runs this tool. The model is not offered it, and an agent call is refused with this text. */
   commandOnly?: string;
+  /** The description a helper subagent is offered, when it differs because the helper is read-only. */
+  readOnlyDescription?(): string;
   /** Only the messages this accepts are offered the tool. */
   offered?(message: Message): boolean;
   publicResult?(args: ToolArgs): boolean;
@@ -273,7 +275,7 @@ export class ToolRegistry {
   definitions(): readonly ToolDefinition[] { return sortedDefinitions(this.tools); }
   /** The tools a helper subagent may call: effect read, without task_start, helper_run, ui_publish and voice_*. */
   readOnly(): { definitions(): readonly ToolDefinition[]; schemas(message?: Message): readonly ModelTool[] } {
-    const defs = this.definitions().filter(helperMayCall);
+    const defs = this.definitions().filter(helperMayCall).map(tool => tool.readOnlyDescription ? { ...tool, description: tool.readOnlyDescription() } : tool);
     return { definitions: () => defs, schemas: message => schemasOf(defs, message) };
   }
   async recordedResult(operationId: string): Promise<ToolResult | undefined> {

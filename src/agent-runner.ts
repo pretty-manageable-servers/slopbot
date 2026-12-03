@@ -217,7 +217,7 @@ export class AgentRunner {
     const modelStarted = performance.now();
     let firstOutput = false;
     requestTimings.start(message, timingName);
-    const journal = new EventJournal(this.store, runId, message, timingName);
+    const journal = new EventJournal(this.store, runId, message, timingName, prompt.purpose);
     try {
       const signal = this.active.get(JSON.stringify([message.server, message.id]))?.controller.signal;
       // A provider that sends no usage is charged the estimated input and the full output budget.

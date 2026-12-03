@@ -121,3 +121,23 @@ test("two helpers run concurrently without shared state", async t => {
   assert.deepEqual(a.sources, [{ kind: "web", url: "https://x/A", title: "x" }]);
   assert.deepEqual(b.sources, [{ kind: "web", url: "https://x/B", title: "x" }]);
 });
+
+test("helper tool calls report activity under the helper_run operation", async t => {
+  const llm = scripted([call("peek", {}), usage], [text("done"), usage]);
+  const { registry } = setup(t, llm, [read("peek", async () => "data", { surface: "top" })]);
+  const rows: { name: string; status: string; parentId?: string }[] = [];
+  await run(registry, undefined, "op-parent", { onActivity: async activity => { rows.push(activity); } });
+  const peeks = rows.filter(row => row.name === "peek");
+  assert.deepEqual(peeks.map(row => row.status), ["running", "completed"]);
+  assert.ok(peeks.every(row => row.parentId === "op-parent"));
+});
+
+test("run_tools_code in a helper lists only read tools", async t => {
+  const llm = scripted([text("ok"), usage]);
+  const { registry } = setup(t, llm, [read("peek_doc", async () => "x"), read("poke_doc", async () => "x", { effect: "write" })]);
+  await run(registry);
+  const description = llm.prompts[0]!.tools!.find(tool => tool.function.name === "run_tools_code")!.function.description;
+  assert.match(description, /peek_doc/);
+  assert.doesNotMatch(description, /poke_doc|Writes are allowed/);
+  assert.match(registry.schemas(message()).find(tool => tool.function.name === "run_tools_code")!.function.description, /poke_doc/);
+});

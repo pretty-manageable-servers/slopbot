@@ -10,7 +10,7 @@ import { attachmentIds, attachmentKind, attachmentProblem } from "./chat/attachm
 import { ImageViewer, imageClicked, type ViewedImage } from "./chat/image-viewer";
 import { ShareDialog } from "./chat/share-dialog";
 import { UsageMeter } from "./chat/usage-meter";
-import { STOPPED_KIND, WAKE_KIND, applyEngineEvent, chatMessages, emptyChat, pendingSend, proLine, proProgress, repliesOf, runTurnsOf, timedEvents, toKitMessage, withPending, type PendingSend, type BotMessage, type ChatState, type TurnSource } from "./events";
+import { DRAFT_KIND, STOPPED_KIND, WAKE_KIND, applyEngineEvent, chatMessages, emptyChat, pendingSend, proLine, proProgress, repliesOf, runTurnsOf, timedEvents, toKitMessage, withPending, type PendingSend, type BotMessage, type ChatState, type TurnSource } from "./events";
 import { useTurns } from "./use-turns";
 import { Logo } from "./logo";
 import { useConsoleDictation } from "./ui/dictation";
@@ -223,6 +223,7 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
       renderPart={(part) => {
         if (part.type !== "custom") return undefined;
         if (part.kind === STOPPED_KIND) return <StoppedNote />;
+        if (part.kind === DRAFT_KIND) return <DraftNote label={(part.data as { label: string }).label} text={part.text} />;
         if (part.kind === WAKE_KIND) return <WakeNote {...(part.data as { label: string; text: string })} />;
         return undefined;
       }}
@@ -342,6 +343,17 @@ export function WakeNote({ label, text }: { label: string; text: string }) {
       <p className="m-0">Bud woke up · {label}</p>
       <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-xs text-muted underline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide details" : "Show details"}</button>
       {open && <pre className="m-0 max-h-64 w-full overflow-auto whitespace-pre-wrap break-words rounded-chat-sm p-2 text-left font-mono text-xs">{text}</pre>}
+    </div>
+  );
+}
+
+/** A Pro draft in the run view: a label and the draft behind a toggle. */
+export function DraftNote({ label, text }: { label: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-1 text-sm text-muted">
+      <button type="button" className="w-fit cursor-pointer border-0 bg-transparent p-0 text-sm text-muted underline" aria-expanded={open} onClick={() => setOpen(!open)}>{label}{open ? " (hide)" : ""}</button>
+      {open && <pre className="m-0 max-h-96 w-full overflow-auto whitespace-pre-wrap break-words rounded-chat-sm p-2 text-left font-sans text-sm">{text}</pre>}
     </div>
   );
 }

@@ -69,7 +69,8 @@ import { ChannelAccess } from "../channel-access.js";
 import { TeamAdmins } from "../team-admins.js";
 import { displayToolResult, ToolError, ToolRegistry } from "../tools.js";
 import { isPrivateChannel, isDirectMessageChannel } from "../private-chat.js";
-import { hasUserInstructions } from "../user-instructions.js";
+import { hasUserInstructions, instructionsApply } from "../user-instructions.js";
+import { ByteTokenCounter, CalibratedTokenCounter, DEFAULT_BYTES_PER_TOKEN } from "../context.js";
 import { registerOperationsTools } from '../operations.js';
 import { issueDraftTools } from '../issue-drafts.js';
 import { HttpOperationsClient } from '../adapters/operations-client.js';
@@ -160,6 +161,12 @@ export class EngineWorkspace implements Workspace {
         return thread;
       },
       wakeWorker: () => this.worker.wake(),
+      // Helpers run in web chats, so they count like the runner's web budget: the default calibration, context minus output.
+      helper: {
+        llm, usage, counter: new CalibratedTokenCounter(new ByteTokenCounter(), DEFAULT_BYTES_PER_TOKEN),
+        inputLimit: config.contextTokens - config.outputTokens, maxOutputTokens: config.outputTokens,
+        instructions: async message => hasUserInstructions(store) && !message.isBot && instructionsApply(message.channel) ? (await store.userInstructions(message.author))?.text : undefined,
+      },
     });
     const authorizeFeature = async(message:Message,channel:string) => {
       if(!this.bot.accepts(message.server,channel))throw new ToolError('Channel is disabled.');

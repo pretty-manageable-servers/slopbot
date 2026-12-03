@@ -186,10 +186,11 @@ function callsOf(payload: Json): ToolCall[] {
  * Engine events for a turn saved before the engine log existed, made from its saved runs. A tool step with no saved
  * result counts as completed. A run_tools_code step's children name it as their parent.
  */
-export function legacyTurnEvents(turn: string, runs: readonly { id: string; steps: readonly RunStep[]; failed?: boolean }[]): EngineEvent[] {
+export function legacyTurnEvents(turn: string, runs: readonly { id: string; steps: readonly RunStep[]; failed?: boolean; purpose?: string }[]): EngineEvent[] {
   const events: EngineEvent[] = [{ type: "turn.start", turn }];
-  for (const { id: run, steps } of runs) {
-    events.push({ type: "round.start", turn, run });
+  for (const { id: run, steps, purpose } of runs) {
+    const shown = purpose === "draft" || purpose === "judge" || purpose === "wrap_up" || purpose === "helper" ? purpose : undefined;
+    events.push({ type: "round.start", turn, run, ...(shown ? { purpose: shown } : {}) });
     const tool = (step: ToolStep, call: string, parent?: string) => {
       const status = (["running", "completed", "rejected", "failed", "delegated"] as const).find(item => item === step.status) ?? "completed";
       const failed = status === "failed" || status === "rejected";
@@ -228,12 +229,12 @@ function parseJson(text: string): unknown {
 export async function turnEventsOf(store: TranscriptStore, events: Pick<EngineEventLog, "turn">, server: string, channel: string, turn: string): Promise<TimedEngineEvent[] | undefined> {
   const saved = await events.turn({ server, channel }, turn);
   if (saved.length) return saved;
-  const runs: { id: string; steps: RunStep[]; failed: boolean }[] = [];
+  const runs: { id: string; steps: RunStep[]; failed: boolean; purpose: string }[] = [];
   const turns = await store.toolTurns(server, turn);
   for (const id of await store.requestRunIds(server, turn)) {
     const record = await store.runRecord(id);
     if (!record || record.message.channel !== channel) continue;
-    runs.push({ id, steps: runSteps(await store.events(id), turns, record.status === "tool_calls" ? textCalls(record.result) : []), failed: record.status === "failed" });
+    runs.push({ id, steps: runSteps(await store.events(id), turns, record.status === "tool_calls" ? textCalls(record.result) : []), failed: record.status === "failed", purpose: record.purpose });
   }
   return runs.length ? legacyTurnEvents(turn, runs).map(event => ({ event })) : undefined;
 }

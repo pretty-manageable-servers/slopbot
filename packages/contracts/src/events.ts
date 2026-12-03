@@ -24,7 +24,8 @@ const run = z.string().min(1);                   // one model round
 
 export const EngineEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.start"), turn }),
-  z.object({ type: z.literal("round.start"), turn, run }),
+  // purpose: set for the runs of a Pro turn that are not an ordinary reply round.
+  z.object({ type: z.literal("round.start"), turn, run, purpose: z.enum(["draft", "judge", "helper", "wrap_up"]).optional() }),
   z.object({ type: z.literal("text.delta"), turn, run, text: z.string() }),
   z.object({ type: z.literal("thinking.delta"), turn, run, text: z.string() }),
   z.object({ type: z.literal("tool.input"), turn, run, call: CallId, name: z.string(), text: z.string() }),

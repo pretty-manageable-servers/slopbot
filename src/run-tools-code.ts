@@ -76,9 +76,9 @@ function fieldType(field: ToolField): string {
 }
 
 /** The core catalog: catalog tools sorted by name, one typed signature per line. Built once from the registry, so it is the same for every user. */
-function catalogLines(registry: ToolRegistry): string {
+function catalogLines(registry: ToolRegistry, readOnly = false): string {
   return registry.definitions()
-    .filter(tool => tool.name !== RUN_TOOLS_CODE && (tool.surface === undefined || tool.surface === 'catalog'))
+    .filter(tool => tool.name !== RUN_TOOLS_CODE && (tool.surface === undefined || tool.surface === 'catalog') && (!readOnly || helperMayCall(tool)))
     .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
     .map(tool => {
       const args = Object.entries(tool.fields).map(([key, field]) => `${key}${field.required ? '' : '?'}: ${fieldType(field)}`).join(', ');
@@ -127,6 +127,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
   return {
     name: RUN_TOOLS_CODE, surface: 'top', access: 'member', effect: 'read', retrySafe: true,
     description: 'Compose bot tools in JavaScript using top-level await, Promise.all, loops, and conditions. Call tools as tools.NAME({...}) or NAME({...}) for any tool in the catalog below or any tool that list_tools() returns; each call returns the tool structured data, or { text } for a tool without structured data. Built-ins: list_tools() returns the tools you can use; describe_tool(name) returns a tool full argument schema; save_to_sandbox(path, data) writes a string, or JSON for other data, to a file in the sandbox, relative to the sandbox home directory. Writes are allowed. A write that needs confirmation stops the program: the requester gets Confirm and Cancel buttons. Your code is the body of an async function. End with `return <value>`: a compact JSON-serializable result, including URLs or message IDs needed for evidence. console.log/warn/error output is returned as logs. text(value) also adds output. No Node, imports, network, filesystem, processes, timers, or persistent state. Limits: 64 calls, 4 simultaneous calls, 60 seconds elapsed, 2 seconds guest CPU, 32 MiB guest memory, 1 MB total tool data, 16 KB emitted output. Tool failures reject their promises; caught failures are still reported. Core catalog:\n' + catalogLines(registry),
+    readOnlyDescription: () => 'Compose bot tools in JavaScript using top-level await, Promise.all, loops, and conditions. Call tools as tools.NAME({...}) or NAME({...}) for any tool in the catalog below or any tool that list_tools() returns; each call returns the tool structured data, or { text } for a tool without structured data. Built-ins: list_tools() returns the tools you can use; describe_tool(name) returns a tool full argument schema; save_to_sandbox(path, data) writes a string, or JSON for other data, to a file in the sandbox, relative to the sandbox home directory. Tools that change anything are not available here. Your code is the body of an async function. End with `return <value>`: a compact JSON-serializable result, including URLs or message IDs needed for evidence. console.log/warn/error output is returned as logs. text(value) also adds output. No Node, imports, network, filesystem, processes, timers, or persistent state. Limits: 64 calls, 4 simultaneous calls, 60 seconds elapsed, 2 seconds guest CPU, 32 MiB guest memory, 1 MB total tool data, 16 KB emitted output. Tool failures reject their promises; caught failures are still reported. Core catalog:\n' + catalogLines(registry, true),
     fields: {
       code: { type: 'string', required: true, max: 16000, description: 'JavaScript async function body. End with return <result>.' },
     },

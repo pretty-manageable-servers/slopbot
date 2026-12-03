@@ -4,6 +4,8 @@ import { SQLiteStore } from "../src/adapters/sqlite.js";
 import type { Message, ModelEvent, Prompt } from "../src/domain.js";
 import { PRO_DRAFTS } from "../src/generation-policy.js";
 import type { LLM } from "../src/ports.js";
+import { engineEvents } from "../src/engine/event-log.js";
+import { webTranscriptKey } from "../src/server-tools.js";
 import { createProServices } from "../src/pro/synthesis.js";
 import type { UsageMeter } from "../src/usage-meter.js";
 
@@ -94,4 +96,18 @@ test("drafts charged at pro rate", async () => {
   const { rates } = await run(new ScriptLlm());
   assert.equal(rates.length, 3);
   assert.ok(rates.every(rate => rate === 2));
+});
+
+test("drafts and judge are in the saved engine log with their purpose, and nothing is added to the lead run's journal", async t => {
+  const store = new SQLiteStore();
+  engineEvents.attach(store);
+  t.after(() => { engineEvents.attach(undefined as never); store.close(); });
+  store.setSetting("s1", webTranscriptKey("c1"), true);
+  await store.startRun("lead", message, prompt);
+  await createProServices({ llm: new ScriptLlm(), store }).finish({ message, prompt, leadText: "draft one", runId: "lead", signal: new AbortController().signal });
+  await engineEvents.idle();
+  const events = (await store.engineEventsAfter("s1", "c1", 0, 1000)).map(item => item.event);
+  assert.deepEqual(events.flatMap(event => event.type === "round.start" ? [event.purpose] : []), ["draft", "draft", "judge"]);
+  assert.equal(events.filter(event => event.type === "text.delta").length, 3);
+  assert.equal((await store.events("lead")).length, 0);
 });
