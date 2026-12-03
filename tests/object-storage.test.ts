@@ -191,9 +191,9 @@ test('read copies documents into the sandbox without calling a model, and images
   registry.register(objectStorageTool({ ...f.services, resolveAttachment: async () => document, store: f.store, provider, profile: { home: '/home/user' } as never }));
   await registry.invokeResult(message, 'file_store', { action: 'save_attachment', path: 'docs/report.pdf' }, 'save-pdf', 'agent');
   const stored = await registry.invokeResult(message, 'file_store', { action: 'read', path: 'docs/report.pdf', question: 'Summarize' }, 'read-stored', 'agent');
-  assert.match(stored.text, /Copied docs\/report\.pdf to \/home\/user\/report\.pdf \(4 bytes\).*pdftotext -layout \/home\/user\/report\.pdf/);
+  assert.match(stored.text, /Copied docs\/report\.pdf to \/home\/user\/report\.pdf \(4 bytes\).*pdftotext -layout '\/home\/user\/report\.pdf'/);
   const attached = await registry.invokeResult(message, 'file_store', { action: 'read', sandbox_path: '/tmp/in.pdf' }, 'read-attachment', 'agent');
-  assert.match(attached.text, /Copied report\.pdf to \/tmp\/in\.pdf.*pdftotext/);
+  assert.match(attached.text, /Copied report\.pdf to \/tmp\/in\.pdf.*pdftotext -layout '\/tmp\/in\.pdf'/);
   assert.deepEqual(writes.map(write => write.path), ['/home/user/report.pdf', '/tmp/in.pdf']);
   assert.deepEqual(writes[1]!.bytes, f.binary);
   assert.equal(f.counts().inspections, 0);
@@ -208,4 +208,14 @@ test('read of a document without a sandbox says documents cannot be read', async
   await f.call({ action: 'save_attachment', path: 'docs/report.pdf' });
   await assert.rejects(f.call({ action: 'read', path: 'docs/report.pdf' }), /sandbox is not available here, so documents cannot be read/);
   assert.equal(f.counts().inspections, 0);
+});
+
+test('the read hint quotes a sandbox path with spaces and quotes', async t => {
+  const f = setup(); t.after(() => f.store.close());
+  const session = { id: 'sandbox', run: async () => ({ stdout: '', stderr: '', exitCode: 0 }), read: async () => '', readBytes: async () => new Uint8Array(), write: async () => {}, renew: async () => {}, close: async () => {} };
+  const provider = { defaultTemplate: 'base', create: async () => session, connect: async () => session } as unknown as SandboxProvider;
+  const registry = new ToolRegistry(f.store, async () => true);
+  registry.register(objectStorageTool({ ...f.services, resolveAttachment: async () => ({ ...f.source, attachments: [{ name: "CSCD01 notes's.pdf", url: 'https://cdn.discordapp.com/n', contentType: 'application/pdf' }] }), store: f.store, provider, profile: { home: '/home/user' } as never }));
+  const text = (await registry.invokeResult(message, 'file_store', { action: 'read' }, 'read-spaces', 'agent')).text;
+  assert.ok(text.includes("pdftotext -layout '/home/user/CSCD01 notes'\\''s.pdf' - | rg"), text);
 });

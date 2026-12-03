@@ -11,7 +11,7 @@ import { projectSandboxOpenHook } from "../project-sandbox.js";
 import { onSandboxOpen } from "../sandbox-session.js";
 import { hasProjectStore } from "../projects.js";
 import { sandboxPromptLine, type SandboxProfile } from "../sandbox-profile.js";
-import { objectStorageTools, UserFileStorage, MAX_STORED_FILE_BYTES, fileStorageScope } from '../object-storage.js';
+import { objectStorageTools, UserFileStorage, MAX_STORED_FILE_BYTES, fileStorageScope, readIntoSandbox } from '../object-storage.js';
 import { S3StorageProvider } from '../adapters/s3-storage.js';
 import { runToolsCodeTool } from '../run-tools-code.js';
 import { McpManager, McpSecrets } from '../mcp.js';
@@ -258,7 +258,8 @@ export class EngineWorkspace implements Workspace {
     // Projects need a store with projects. Without one there is no project_files tool and no sandbox copy.
     const projectStore = hasProjectStore(store) ? store : undefined, projectStorage = objectStorageProvider ?? new LocalDiskStorage();
     if (projectStore) {
-      this.tools.register(projectFilesTool({ projects: projectStore, storage: projectStorage, inspect: (context, file, bytes, question) => inspectFile({ store, llm, usage }, context, file.name, file.contentType, bytes, question) }));
+      this.tools.register(projectFilesTool({ projects: projectStore, storage: projectStorage, inspect: (context, file, bytes, question) => inspectFile({ store, llm, usage }, context, file.name, file.contentType, bytes, question),
+        toSandbox: (context, file, bytes) => readIntoSandbox({ ...(sandboxProvider ? { store, provider: sandboxProvider } : {}), ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) }, context, { path: file.name, contentType: file.contentType }, bytes) }));
       // The project copy runs when a run opens its sandbox, so a run without a sandbox never creates one.
       onSandboxOpen(store, projectSandboxOpenHook({ projects: projectStore, storage: projectStorage, ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) }));
     }
