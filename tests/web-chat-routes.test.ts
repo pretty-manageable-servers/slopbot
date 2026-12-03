@@ -171,7 +171,7 @@ test("the list, create, rename and delete routes keep the shapes the UI reads", 
   assert.equal(list.status, 200);
   assert.ok(Array.isArray(list.json), "the list is a bare array");
   assert.equal(list.json.length, 1);
-  assert.deepEqual(Object.keys(list.json[0]).sort(), ["effort", "id", "project", "title", "updated"]);
+  assert.deepEqual(Object.keys(list.json[0]).sort(), ["effort", "id", "pro", "project", "title", "updated"]);
   assert.equal(list.json[0].id, id);
   assert.equal(list.json[0].project, null);
   assert.equal(list.json[0].title, "");
@@ -726,7 +726,7 @@ test("a chat moves into and out of a project; another owner's project is 404 and
 
   const moved = await f.call(ALICE, "PATCH", `/api/chats/${id}/project`, { project: PROJECT_ONE });
   assert.equal(moved.status, 200);
-  assert.deepEqual(Object.keys(moved.json).sort(), ["effort", "id", "project", "title", "updated"]);
+  assert.deepEqual(Object.keys(moved.json).sort(), ["effort", "id", "pro", "project", "title", "updated"]);
   assert.equal(moved.json.id, id);
   assert.equal(moved.json.project, PROJECT_ONE);
 
@@ -783,4 +783,50 @@ test("a project's chats are listed and deleted even after the owner left their s
   await f.service.deleteChat(ALICE, there.json.id);
   await f.service.deleteChat(ALICE, here.json.id);
   assert.deepEqual(await f.service.chatsInProject(ALICE, PROJECT_ONE), []);
+});
+
+test("patch pro true saves", async t => {
+  const f = await setup(t);
+  const id = await newChat(f);
+  assert.equal((await f.call(ALICE, "GET", `/api/chats`)).json[0].pro, false, "chat summary has pro");
+  assert.equal((await f.call(ALICE, "PATCH", `/api/chats/${id}`, { pro: true })).status, 200);
+  assert.equal((await f.call(ALICE, "GET", `/api/chats`)).json[0].pro, true);
+  assert.equal((await f.call(ALICE, "PATCH", `/api/chats/${id}`, { pro: false })).status, 200);
+  assert.equal((await f.call(ALICE, "GET", `/api/chats`)).json[0].pro, false);
+});
+
+test("patch pro only does not rename", async t => {
+  const f = await setup(t);
+  const id = await newChat(f);
+  await f.call(ALICE, "PATCH", `/api/chats/${id}`, { title: "Trips" });
+  assert.equal((await f.call(ALICE, "PATCH", `/api/chats/${id}`, { pro: true })).status, 200);
+  assert.equal((await f.call(ALICE, "GET", `/api/chats`)).json[0].title, "Trips");
+});
+
+test("patch pro invalid is 400", async t => {
+  const f = await setup(t);
+  const id = await newChat(f);
+  for (const bad of ["true", 1, null]) {
+    const r = await f.call(ALICE, "PATCH", `/api/chats/${id}`, { pro: bad });
+    assert.equal(r.status, 400);
+    assert.match(JSON.stringify(r.json), /Pro must be true or false\./);
+  }
+});
+
+test("other user cannot set pro", async t => {
+  const f = await setup(t);
+  const id = await newChat(f);
+  assert.equal((await f.call(BOB, "PATCH", `/api/chats/${id}`, { pro: true })).status, 404);
+  assert.equal((await f.call(ALICE, "GET", `/api/chats`)).json[0].pro, false);
+});
+
+test("pro chat message has pro true, normal chat message has no pro", async t => {
+  const f = await setup(t);
+  const normal = await newChat(f);
+  const pro = await newChat(f);
+  await f.call(ALICE, "PATCH", `/api/chats/${pro}`, { pro: true });
+  await f.call(ALICE, "POST", `/api/chats/${normal}/messages`, { text: "hi" });
+  assert.equal("pro" in f.received.at(-1)!, false);
+  await f.call(ALICE, "POST", `/api/chats/${pro}/messages`, { text: "hi" });
+  assert.equal(f.received.at(-1)!.pro, true);
 });

@@ -56,7 +56,7 @@ export interface ChatDeps {
 const storageOf = (chat: WebChatRow): string => chat.storageServer ?? chat.server;
 
 /** A chat as the console lists it. project is null for a chat in no project. */
-export interface ChatSummary { id: string; title: string; updated: number; effort: Effort; project: string | null }
+export interface ChatSummary { id: string; title: string; updated: number; effort: Effort; pro: boolean; project: string | null }
 
 /** An error with the HTTP status the route sends. resetAt is set for a usage limit. */
 export class ChatError extends Error {
@@ -106,7 +106,7 @@ export class WebChatService implements ProjectChats {
   }
 
   private summary(chat: WebChatRow, project: string | null = chat.project ?? null): ChatSummary {
-    return { id: chat.id, title: chat.title, updated: chat.updated, effort: this.effortOf(chat), project };
+    return { id: chat.id, title: chat.title, updated: chat.updated, effort: this.effortOf(chat), pro: chat.pro ?? false, project };
   }
 
   /** The chat's own effort, else medium. An old chat (in a server workspace) falls back to the server default first. */
@@ -116,7 +116,7 @@ export class WebChatService implements ProjectChats {
   }
 
   /** The owner's live chats in the project, from every server, newest first. No membership check: deleting a project deletes all of them. */
-  async chatsInProject(owner: string, project: string): Promise<{ id: string; title: string; updated: number; effort: Effort; project: string }[]> {
+  async chatsInProject(owner: string, project: string): Promise<{ id: string; title: string; updated: number; effort: Effort; pro: boolean; project: string }[]> {
     const chats = await this.store.webChatsInProject(owner, project);
     return chats.map(chat => ({ ...this.summary(chat, project), project }));
   }
@@ -148,6 +148,13 @@ export class WebChatService implements ProjectChats {
     const effort = raw === null ? null : parseEffort(raw);
     if (effort === undefined) throw new ChatError(400, "Choose low, medium or xhigh.");
     await this.store.setWebChatEffort(chat.id, effort);
+  }
+
+  /** Saves the chat's Pro switch. */
+  async setPro(user: string, id: string, raw: unknown): Promise<void> {
+    const chat = await this.owned(user, id);
+    if (typeof raw !== "boolean") throw new ChatError(400, "Pro must be true or false.");
+    await this.store.setWebChatPro(chat.id, raw);
   }
 
   /** A new empty chat in the personal workspace, in the project if one is given. The project must be the user's. */
@@ -310,7 +317,7 @@ export class WebChatService implements ProjectChats {
     ];
     // Each file gets one label line in the saved text, so the model knows the file exists. Images go by modelImages instead.
     const labels = files.map(item => fileLabel(item.name, item.contentType, item.url));
-    const message: Message = { id: `chat-${randomUUID()}`, server: chat.server, channel, author: user, authorName: name, text: [body, ...labels].join("\n"), timestamp: at, addressed: true, source: "web", surface: "web", effort: this.effortOf(chat), ...(attachments.length ? { attachments } : {}), ...(chat.project ? { project: chat.project } : {}) };
+    const message: Message = { id: `chat-${randomUUID()}`, server: chat.server, channel, author: user, authorName: name, text: [body, ...labels].join("\n"), timestamp: at, addressed: true, source: "web", surface: "web", effort: this.effortOf(chat), ...(chat.pro ? { pro: true } : {}), ...(attachments.length ? { attachments } : {}), ...(chat.project ? { project: chat.project } : {}) };
     // The model gets short-lived signed links, only in memory.
     const modelImages = await Promise.all(images.map(async item => ({ url: await this.storage.link(chatImageKey(storageOf(chat), chat.id, item.imageId), item.name, MODEL_LINK_SECONDS), label: item.name })));
     await this.store.ingest(message);
