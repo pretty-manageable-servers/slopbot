@@ -770,7 +770,13 @@ export class PostgresStore implements UserInstructionsStore, ProjectStore {
     async failJob(id: string, error: string, blocked: boolean): Promise<void> {
         (await this.db.prepare("UPDATE jobs SET status=?,error=? WHERE id=? AND status<>'cancelled'").run(blocked ? "blocked" : "failed", error.slice(0, 1000), id));
     }
-    async hasPendingOther(server: string, channel: string, messageId: string): Promise<boolean> { return Boolean((await this.db.prepare("SELECT 1 FROM jobs WHERE server=? AND channel=? AND message_id<>? AND status='pending' LIMIT 1").get(server, channel, messageId))); }
+    async steerJobs(server: string, channel: string, author: string, requestMessageId: string): Promise<Message[]> {
+        const rows = await this.db.prepare("UPDATE jobs SET status='steered' WHERE server=? AND channel=? AND status='pending' AND reply IS NULL AND sequence>(SELECT sequence FROM jobs WHERE server=? AND message_id=?) AND json_extract(message,'$.author')=? RETURNING sequence,message").all(server, channel, server, requestMessageId, author);
+        return rows.sort((a, b) => Number(a.sequence) - Number(b.sequence)).map(row => parseMessage(JSON.parse(String(row.message))));
+    }
+    async unsteerJobs(server: string, ids: readonly string[]): Promise<void> {
+        for (const id of ids) await this.db.prepare("UPDATE jobs SET status='pending' WHERE server=? AND message_id=? AND status='steered'").run(server, id);
+    }
     async jobs(server: string, channel: string): Promise<Job[]> {
         return (await this.db.prepare("SELECT * FROM jobs WHERE server=? AND channel=? ORDER BY sequence DESC LIMIT 20").all(server, channel)).map(row => this.job(row));
     }
@@ -778,7 +784,7 @@ export class PostgresStore implements UserInstructionsStore, ProjectStore {
         return (await this.db.prepare("UPDATE jobs SET status=CASE WHEN reply IS NULL THEN 'pending' ELSE 'ready' END,error=NULL,available_at=0 WHERE id=? AND status='cancelled'").run(id)).changes === 1;
     }
     async cancelJob(id: string): Promise<boolean> {
-        return (await this.db.prepare("UPDATE jobs SET status='cancelled',error='Stopped' WHERE id=? AND status IN ('pending','ready','running','sending')").run(id)).changes === 1;
+        return (await this.db.prepare("UPDATE jobs SET status='cancelled',error='Stopped' WHERE id=? AND status IN ('pending','ready','running','sending','steered')").run(id)).changes === 1;
     }
     async retryJob(server: string, channel: string, id: string): Promise<boolean> {
         return (await this.db.prepare("UPDATE jobs SET status=CASE WHEN reply IS NULL THEN 'pending' ELSE 'ready' END,error=NULL WHERE server=? AND channel=? AND id=? AND status IN ('failed','blocked')").run(server, channel, id)).changes === 1;

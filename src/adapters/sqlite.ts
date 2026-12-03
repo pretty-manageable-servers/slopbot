@@ -938,7 +938,13 @@ export class SQLiteStore implements HarnessJournal, Store, Knowledge, Recall, Qu
   failJob(id: string, error: string, blocked: boolean): void {
     this.db.prepare("UPDATE jobs SET status=?,error=? WHERE id=? AND status<>'cancelled'").run(blocked ? "blocked" : "failed", error.slice(0, 1000), id);
   }
-  hasPendingOther(server: string, channel: string, messageId: string): boolean { return Boolean(this.db.prepare("SELECT 1 FROM jobs WHERE server=? AND channel=? AND message_id<>? AND status='pending' LIMIT 1").get(server, channel, messageId)); }
+  steerJobs(server: string, channel: string, author: string, requestMessageId: string): Message[] {
+    const rows = this.db.prepare("UPDATE jobs SET status='steered' WHERE server=? AND channel=? AND status='pending' AND reply IS NULL AND sequence>(SELECT sequence FROM jobs WHERE server=? AND message_id=?) AND json_extract(message,'$.author')=? RETURNING sequence,message").all(server, channel, server, requestMessageId, author);
+    return rows.sort((a, b) => Number(a.sequence) - Number(b.sequence)).map(row => parseMessage(JSON.parse(String(row.message))));
+  }
+  unsteerJobs(server: string, ids: readonly string[]): void {
+    for (const id of ids) this.db.prepare("UPDATE jobs SET status='pending' WHERE server=? AND message_id=? AND status='steered'").run(server, id);
+  }
   jobs(server: string, channel: string): Job[] {
     return this.db.prepare("SELECT * FROM jobs WHERE server=? AND channel=? ORDER BY sequence DESC LIMIT 20").all(server, channel).map(row => this.job(row));
   }
@@ -946,7 +952,7 @@ export class SQLiteStore implements HarnessJournal, Store, Knowledge, Recall, Qu
     return this.db.prepare("UPDATE jobs SET status=CASE WHEN reply IS NULL THEN 'pending' ELSE 'ready' END,error=NULL,available_at=0 WHERE id=? AND status='cancelled'").run(id).changes === 1;
   }
   cancelJob(id: string): boolean {
-    return this.db.prepare("UPDATE jobs SET status='cancelled',error='Stopped' WHERE id=? AND status IN ('pending','ready','running','sending')").run(id).changes === 1;
+    return this.db.prepare("UPDATE jobs SET status='cancelled',error='Stopped' WHERE id=? AND status IN ('pending','ready','running','sending','steered')").run(id).changes === 1;
   }
   retryJob(server: string, channel: string, id: string): boolean {
     return this.db.prepare("UPDATE jobs SET status=CASE WHEN reply IS NULL THEN 'pending' ELSE 'ready' END,error=NULL WHERE server=? AND channel=? AND id=? AND status IN ('failed','blocked')").run(server, channel, id).changes === 1;

@@ -135,9 +135,6 @@ export class EngineWorkspace implements Workspace {
       const message = context.message;
       if (!this.bot.accepts(message.server, message.channel)) throw new ToolError("This channel is no longer enabled for Slopbot");
       // An uncertain action blocks only its own resource (tools.ts), not the channel.
-      if (this.tools.effect(context.toolName, context.arguments) === "write" && context.toolName !== "task_retry") {
-        if (message.taskId && (await store.hasPendingOther(message.server, message.channel, message.id))) throw new ToolError("New contributions are queued; review them before further actions");
-      }
     });
     this.mcp = new McpManager(guildId, store, this.tools, remoteMcpConnector({ allowPrivate: process.env.MCP_ALLOW_PRIVATE === 'true' }), new McpSecrets(process.env.MCP_SECRET_KEY), message => ports.validateChannel(message, message.channel));
     registerServerTools(this.tools, {
@@ -279,7 +276,7 @@ export class EngineWorkspace implements Workspace {
       recentMessages: savedLimit("reply_context", config.replyContextMessages, 100),
       maxContextTokens: config.contextTokens, maxInputChars: config.contextTokens,
       maxOutputTokens: config.outputTokens, maxToolRounds: config.maxToolRounds,
-    }, store, { usage, pro: createProServices({ llm, usage, store }), onToolActivity: async (message, activity) => { if (this.bot.accepts(message.server, message.channel)) publishTool(message, activity); }, presentation: discordPresentation, ...(sandboxPrompt ? { sandboxPrompt } : {}), profiles: store, harness: store, images: imageSource, ...(hasUserInstructions(store) ? { instructions: store } : {}), ...(projectStore ? { projects: projectStore } : {}), tools: {
+    }, store, { usage, steering: { claim: async (message) => store.steerJobs(message.server, message.channel, message.author, message.id), release: async (message, ids) => store.unsteerJobs(message.server, ids) }, pro: createProServices({ llm, usage, store }), onToolActivity: async (message, activity) => { if (this.bot.accepts(message.server, message.channel)) publishTool(message, activity); }, presentation: discordPresentation, ...(sandboxPrompt ? { sandboxPrompt } : {}), profiles: store, harness: store, images: imageSource, ...(hasUserInstructions(store) ? { instructions: store } : {}), ...(projectStore ? { projects: projectStore } : {}), tools: {
       catalog: message => this.tools.catalog(message), schemas: message => this.tools.schemas(message), suggest: message => this.tools.suggest(message),
       execute: (message, call, id, version, invocation) => this.bot.executeTool(message, call, id, version, invocation),
       snapshot: () => {

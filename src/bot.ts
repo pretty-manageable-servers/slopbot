@@ -297,7 +297,7 @@ export class Bot {
     if (server !== this.server || !store) return [];
     const stopped: string[] = [];
     for (const job of await store.jobs(server, channel)) {
-      if (!["pending", "ready", "running", "sending"].includes(job.status)) continue;
+      if (!["pending", "ready", "running", "sending", "steered"].includes(job.status)) continue;
       if (!admin && job.message.author !== user) continue;
       if (!await store.cancelJob(job.id)) continue;
       await this.app.interrupt(server, job.message.id).catch(error => logError("stop_interrupt_failed", error, { server, jobId: job.id }));
@@ -390,7 +390,6 @@ export class Bot {
       const thread = await this.startTask(message, message.text);
       return { text: `Task started in <#${thread}>. Updates will appear there.`, handoff: { threadId: thread } };
     }
-    if (registry.effect(call.name, call.arguments) === "write" && call.name !== "task_retry" && (await this.options.queueStore?.hasPendingOther(message.server, message.channel, message.id))) throw new ToolError("New contributions are queued. Pause actions so the next contribution can be reviewed before proceeding.");
     const result = await registry.invokeResult(message, call.name, call.arguments, operationId, "agent", expectedVersion, invocation);
     return result;
   }
@@ -423,7 +422,7 @@ export class Bot {
     const stopTyping = this.gateway.typing(message.channel);
     try {
       const reply = await this.app.handle(message, ingested);
-      if (reply && !(await this.requestDeleted(message))) await this.send(message, this.backupFooter(message, reply.text || "The AI returned no answer. Please try again."), reply.runId, undefined, reply.toolActivity, reply.ui);
+      if (reply && !(await this.requestDeleted(message))) await this.send(message, this.backupFooter(message, reply.text || "The AI returned no answer. Please try again."), reply.runId, undefined, reply.toolActivity, reply.ui, reply.steered);
     } catch (error) {
       logError("request_failed", error, { server: message.server, channel: message.channel, messageId: message.id });
       const explanation = errorReply(error);
@@ -431,10 +430,11 @@ export class Bot {
     } finally { stopTyping(); }
   }
 
-  private async send(message: Message, text: string, runId?: string, deliveryId?: string, activity?: readonly import("./tool-activity.js").ToolActivity[], ui?: import("./ui/schema.js").UiDocument): Promise<void> {
+  private async send(message: Message, text: string, runId?: string, deliveryId?: string, activity?: readonly import("./tool-activity.js").ToolActivity[], ui?: import("./ui/schema.js").UiDocument, steered: readonly string[] = []): Promise<void> {
     for (const sent of await this.gateway.reply(message, text, deliveryId, activity, ui)) {
       // Link first: the web console checks which messages a run used when the saved reply shows up.
       await this.store.linkOutput(sent, runId, message.id);
+      for (const id of steered) await this.store.linkOutput(sent, runId, id);
       await this.store.ingest({ ...sent, addressed: false });
       this.options.participation?.recordReply?.(message, sent);
     }
