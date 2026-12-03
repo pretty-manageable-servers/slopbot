@@ -99,6 +99,8 @@ export function turnParts(view: TurnView): Part[] {
       : { type: "tool_call", id, name: part.name, status: TOOL_PART_STATUS[part.status], inputJson: JSON.stringify(input ?? {}), input: input ?? {} };
     if (part.status === "failed" || part.status === "rejected") tool.error = part.reason ?? part.result ?? "";
     else if (part.result !== undefined) tool.result = part.result;
+    // The kit's web_search view lists data.results; without it, it says "No results".
+    if (part.results?.length) tool.data = { results: part.results };
     out.push(tool);
     for (const child of children(part.call)) addTool(child);
   };

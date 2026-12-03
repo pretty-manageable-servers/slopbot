@@ -1,6 +1,7 @@
 import { errorSummary, logError } from './errors.js';
 import type { Json } from './domain.js';
 import { stableJson } from './prompt-cache.js';
+import { resultLinks, type ResultLink } from './tool-activity.js';
 import { ProgramRuntime, programBuiltins, type ProgramDispatch } from './program-runtime.js';
 import type { RecordStore } from './records.js';
 import type { SandboxProfile } from './sandbox-profile.js';
@@ -192,7 +193,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
         const operationId = stableOperationId(parentId, 'program', String(index), name, stableJson(clean));
         const call = { name, operationId, status: 'running' }; childCalls.push(call);
         const started = performance.now(), startedAt = Date.now();
-        const childReport = (status: 'running' | 'completed' | 'rejected' | 'failed', reused = false, reason?: string) => report({ id: operationId, name, arguments: clean, status, reused, parentId, startedAt, ...(reason ? { reason } : {}), ...(status !== 'running' ? { durationMs: Math.round(performance.now() - started) } : {}) });
+        const childReport = (status: 'running' | 'completed' | 'rejected' | 'failed', reused = false, reason?: string, links: { results?: ResultLink[] } = {}) => report({ id: operationId, name, arguments: clean, status, reused, parentId, startedAt, ...(reason ? { reason } : {}), ...links, ...(status !== 'running' ? { durationMs: Math.round(performance.now() - started) } : {}) });
         await childReport('running');
         try {
           const previous = await registry.recordedOperation(operationId);
@@ -219,7 +220,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
           // Cards supplement the result text. A completed write must not be rejected for returning one.
           for (const source of output.sources ?? []) sources.set(stableJson(source), source);
           for (const artifact of output.artifacts ?? []) artifacts.set(artifact.url, artifact);
-          call.status = 'completed'; await childReport('completed', reused);
+          call.status = 'completed'; await childReport('completed', reused, undefined, resultLinks(output));
           const value = (output.data ?? { text: output.text }) as Json;
           // A forgiven argument (a clamped number, a mapped enum) is returned with the value, so the program can see it.
           return notes.length ? { note: notes.join('; '), result: value } : value;

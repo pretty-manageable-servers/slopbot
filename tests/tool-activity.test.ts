@@ -6,7 +6,7 @@ import { Application } from '../src/application.js';
 import { SQLiteStore } from '../src/adapters/sqlite.js';
 import { ToolError } from '../src/tools.js';
 import { RequestError } from '../src/errors.js';
-import type { ToolActivity } from '../src/tool-activity.js';
+import { resultLinks, type ToolActivity } from '../src/tool-activity.js';
 
 test('unfinished writes are not counted as completed and their interrupted run reports an unknown outcome', async t => {
   const calls: ToolActivity[] = [{ id: 'write', name: 'file_store', status: 'running' }, { id: 'read', name: 'file_read', status: 'completed' }];
@@ -140,4 +140,14 @@ test('programmatic child updates edit the same message and stay under their own 
   assert.match(messages[4]!, /Run 1 · completed/);
   assert.match(messages[4]!, /Run 2 · running\n```\n┌ ◌ running/);
   assert.equal((messages[4]!.match(/web_search/g) ?? []).length, 1);
+});
+
+test('result links come from a result\'s data.results, at most 10, and other results give none', () => {
+  const hits = Array.from({ length: 12 }, (_, i) => ({ title: `Hit ${i}`, url: `https://example.org/${i}`, snippet: 'text' }));
+  const { results } = resultLinks({ text: 'hits', data: { results: [...hits, { title: 'no url' }] } });
+  assert.equal(results?.length, 10);
+  assert.deepEqual(results?.[0], { title: 'Hit 0', url: 'https://example.org/0' });
+  assert.deepEqual(resultLinks({ text: 'none', data: { results: [] } }), {});
+  assert.deepEqual(resultLinks('plain text'), {});
+  assert.deepEqual(resultLinks({ text: 'x', data: { rows: [] } }), {});
 });

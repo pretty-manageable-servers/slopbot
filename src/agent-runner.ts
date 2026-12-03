@@ -6,7 +6,7 @@ import { EventJournal } from "./event-journal.js";
 import { requestTimings } from "./request-timing.js";
 import {appendToolEvidence} from './prompt-cache.js';
 import { toolFailureSummary } from "./presentation/tool-activity.js";
-import type { ToolActivity, ToolActivityObserver } from './tool-activity.js';
+import { resultLinks, type ToolActivity, type ToolActivityObserver } from './tool-activity.js';
 import { presentationInstructions, type PresentationPolicy } from './presentation/policy.js';
 import { HarnessMachine, HarnessInterrupted, nextStep, type HarnessJournal, type HarnessEvent } from "./harness-state.js";
 import { ContextBuilder, type RunBudget } from "./context-builder.js";
@@ -589,7 +589,7 @@ export class AgentRunner {
           modelTools = tools?.schemas(message);
           proStatus("working", 0);
         }
-        await report({ id, callId: callIds[index]!, name: call.name, arguments: call.arguments, status: toolFailed(output) ? output.status as "rejected" | "failed" : output.handoff ? "delegated" : "completed", ...(toolFailed(output) ? { reason: output.reason ?? output.text } : {}), reused, ...(durationMs !== undefined ? { durationMs } : {}), ...(startedAt !== undefined ? { startedAt } : {}) });
+        await report({ id, callId: callIds[index]!, name: call.name, arguments: call.arguments, status: toolFailed(output) ? output.status as "rejected" | "failed" : output.handoff ? "delegated" : "completed", ...(toolFailed(output) ? { reason: output.reason ?? output.text } : resultLinks(output)), reused, ...(durationMs !== undefined ? { durationMs } : {}), ...(startedAt !== undefined ? { startedAt } : {}) });
         if (signal.aborted) throw new HarnessInterrupted("Tool execution ended after interruption; its actual result is retained");
         if (machine.state.kind === "ToolPhase" && machine.state.calls.find(call => call.id === id)?.state === "Running") {
           // A failed execution is still a result the model must receive.

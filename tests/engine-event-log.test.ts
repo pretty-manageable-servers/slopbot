@@ -132,6 +132,19 @@ test("tool.status keeps the full arguments and run fields, and keys the call by 
   ]);
 });
 
+test("a completed web_search logs its result links, so a reloaded chat lists them", async t => {
+  const store = setup(t);
+  engineEvents.attach(store);
+  t.after(() => engineEvents.attach(undefined as never));
+  const request = { id: "m1", server, channel: switchedOn, author: user, authorName: "Ada", text: "find it", timestamp: 1_000 } as Message;
+  const results = [{ title: "Trial", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC1/" }];
+  publishTool(request, { id: "m1:0", name: "web_search", status: "completed", arguments: { query: "chalazion" }, callId: "call_1", results });
+  await engineEvents.idle();
+  assert.deepEqual((await engineEvents.turn({ server, channel: switchedOn }, "m1")).map(item => item.event), [
+    { type: "tool.status", turn: "m1", call: "call_1", name: "web_search", status: "completed", input: { query: "chalazion" }, results },
+  ]);
+});
+
 test("a finished reply logs its turn start, its text, and a done turn end", async t => {
   const store = setup(t);
   engineEvents.attach(store);
