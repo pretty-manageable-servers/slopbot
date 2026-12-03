@@ -19,7 +19,8 @@ export function createProServices(deps: { llm: LLM; usage?: UsageMeter | undefin
     const runId = randomUUID();
     await store.startRun(runId, message, prompt);
     await store.recordSources(runId, message.server, [message.id]);
-    const journal = new EventJournal(store, runId, message, prompt.purpose ?? "draft");
+    const purpose = prompt.purpose ?? "draft";
+    const journal = new EventJournal(store, runId, message, purpose, purpose);
     const chunks: string[] = [];
     try {
       for await (const event of streamMetered(llm, prompt, { usage, who: attribution(message), signal })) {

@@ -9,7 +9,7 @@ import type { ChannelAccess, ChannelAccessResult } from "../../channel-access.js
 import { parseToolCalls, toolResult, type ToolCall, type ToolOutput } from "../../tools.js";
 import type { HistoryPage, HistoryQuery } from "../../search/history-search.js";
 import type { FuzzyHit, FuzzyQuery } from "../../search/fuzzy.js";
-import { LIVE_INPUT_TOOLS, reasoningText, shortArgs, showsProfile, slopbotId, transcriptMessage, type ChatCard, type TranscriptMessage } from "../../run-events.js";
+import { LIVE_INPUT_TOOLS, reasoningText, roundPurpose, shortArgs, showsProfile, slopbotId, transcriptMessage, type ChatCard, type TranscriptMessage } from "../../run-events.js";
 import { uiKey, type UiState } from "../../ui/runtime.js";
 import type { RecordStore } from "../../records.js";
 import type { MemberDirectory } from "../../member-directory.js";
@@ -189,7 +189,7 @@ function callsOf(payload: Json): ToolCall[] {
 export function legacyTurnEvents(turn: string, runs: readonly { id: string; steps: readonly RunStep[]; failed?: boolean; purpose?: string }[]): EngineEvent[] {
   const events: EngineEvent[] = [{ type: "turn.start", turn }];
   for (const { id: run, steps, purpose } of runs) {
-    const shown = purpose === "draft" || purpose === "judge" || purpose === "wrap_up" || purpose === "helper" ? purpose : undefined;
+    const shown = roundPurpose(purpose);
     events.push({ type: "round.start", turn, run, ...(shown ? { purpose: shown } : {}) });
     const tool = (step: ToolStep, call: string, parent?: string) => {
       const status = (["running", "completed", "rejected", "failed", "delegated"] as const).find(item => item === step.status) ?? "completed";

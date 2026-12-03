@@ -275,7 +275,7 @@ export class ToolRegistry {
     };
   }
   definitions(): readonly ToolDefinition[] { return sortedDefinitions(this.tools); }
-  /** The tools a helper subagent may call: effect read, without task_start, helper_run, ui_publish and voice_*. */
+  /** The tools a helper subagent may call (helperMayCall), with their read-only descriptions. */
   readOnly(): { definitions(): readonly ToolDefinition[]; schemas(message?: Message): readonly ModelTool[] } {
     const defs = this.definitions().filter(helperMayCall).map(tool => tool.readOnlyDescription ? { ...tool, description: tool.readOnlyDescription() } : tool);
     return { definitions: () => defs, schemas: message => schemasOf(defs, message) };

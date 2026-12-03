@@ -26,7 +26,7 @@ export interface GatewayStore extends Pick<RecordStore, "record" | "putRecord"> 
 
 /** Replies that Slopbot posts in a private chat. They are saved and published, never sent to Discord. */
 export class WebChatGateway implements ChatGateway {
-  /** onReplied runs after a reply is saved (replySaved). Its promise is not awaited, so it must not reject. */
+  /** onReplied runs after a reply is saved (replySaved). */
   constructor(private readonly store: GatewayStore, private readonly server: string, private readonly files?: { queue: AttachQueue; storage: ObjectStorageProvider }, private readonly onReplied?: (message: Message) => Promise<void> | void) {}
 
   /** Keeps one queued file in private storage and returns it as a chat attachment. Images show inline; other files are download links. */

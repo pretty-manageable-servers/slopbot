@@ -25,7 +25,7 @@ export class EventJournal {
     this.live = phase === "model" || phase === "draft" || phase === "judge";
     // The reply preview of other surfaces follows the lead run only.
     this.reply = phase === "model";
-    if (this.live) publishRunStart(this.message, this.runId, purpose ?? (phase === "draft" || phase === "judge" ? phase : undefined));
+    if (this.live) publishRunStart(this.message, this.runId, purpose);
     if (this.reply) liveText.emit({ kind: "start", message: this.message, runId: this.runId });
     this.timer = setInterval(() => {
       void this.flush().catch((error) => {
