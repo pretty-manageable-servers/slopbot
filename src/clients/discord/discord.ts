@@ -27,7 +27,7 @@ import {
 } from "discord.js";
 import { MUTED_USERS_KEY, mutedUsers } from "../../muted-users.js";
 import { GLOBAL_SETTINGS_SCOPE } from "../../usage-cost.js";
-import { buildFileReportCommand, buildMessageApps, buildStopCommand, CONTINUE_IN_WEB, buildToolCommands, buildUsageCommand, MESSAGE_APPS, messageAppText, setGuildCommands, usageReply } from "./discord-commands.js";
+import { buildFileReportCommand, buildMessageApps, buildProCommand, buildStopCommand, CONTINUE_IN_WEB, buildToolCommands, buildUsageCommand, MESSAGE_APPS, messageAppText, setGuildCommands, usageReply } from "./discord-commands.js";
 import { splitReply, type ChatGateway, type Incoming } from "../../bot.js";
 import { PresenceUpdater } from "../../presence.js";
 import type { Config } from "../../config.js";
@@ -49,6 +49,7 @@ import { ChannelAccess } from "../../channel-access.js";
 import { TeamAdmins } from "../../team-admins.js";
 import { discordTeamSource } from "./discord-team-source.js";
 import { publishMessage, publishMessageDelete } from "../../run-events.js";
+import { DiscordProProgress } from "./discord-pro-progress.js";
 import { engineEvents } from "../../engine/event-log.js";
 import type { EngineEnvelope } from "@slopbot/contracts";
 import { ShareService, type ShareRule } from "../../shares.js";
@@ -105,6 +106,7 @@ export class DiscordServer implements ChatGateway {
   readonly workspace: EngineWorkspace;
   private readonly renderer: ReplyRenderer;
   private readonly toolProgress = new DiscordToolProgress();
+  private readonly proProgress = new DiscordProProgress();
   private readonly unlistenTools: () => void;
   private webReplies!: WebReplies;
   // Replies in private chats. They are saved in the database and never sent to Discord.
@@ -233,6 +235,7 @@ export class DiscordServer implements ChatGateway {
     if (interaction.isButton() && interaction.customId.startsWith("slopvoice:")) void this.voice?.button(interaction).catch(error => logError("Voice button failed.", error));
     if (interaction.isButton() && (interaction.customId.startsWith("sloptrace:") || interaction.customId.startsWith("sloptracepage:"))) void handleToolTrace(interaction, this.store, message => this.validateChannel(message, message.channel), scope).catch(error => logError("Tool trace button failed.", error));
     if (interaction.isButton() && interaction.customId.startsWith("slopconfirm:")) void handleConfirm(interaction, this.store, this.tools, scope, note => this.resumeConfirmed(note)).catch(error => logError("Confirm button failed.", error));
+    if (interaction.isChatInputCommand() && interaction.commandName === "pro") void this.proCommand(interaction).catch(error => logError("Command failed.", error));
     if (interaction.isChatInputCommand() && interaction.commandName === "stop") void this.stopCommand(interaction).catch(error => logError("Command failed.", error));
     if (interaction.isChatInputCommand() && interaction.commandName === "inbox") void this.inboxCommand(interaction).catch(error => logError("Command failed.", error));
     if (interaction.isMessageContextMenuCommand() && interaction.commandName === CONTINUE_IN_WEB) void this.continueInWeb(interaction).catch(error => logError("Command failed.", error));
@@ -246,6 +249,7 @@ export class DiscordServer implements ChatGateway {
   /** Tool progress for a run: voice and Discord status messages, from the tool.status events of this server. Web chats show tool progress in their own stream. */
   private toolStatus(envelope: EngineEnvelope): void {
     const { conversation, event } = envelope;
+    if (event.type === "pro.status" || event.type === "turn.end") return this.proStatus(envelope);
     if (event.type !== "tool.status" || conversation.server !== this.guildId) return;
     if (isPrivateChannel(conversation.channel) && !isDirectMessageChannel(conversation.channel)) return;
     if (!this.bot.accepts(conversation.server, conversation.channel)) return;
@@ -266,6 +270,59 @@ export class DiscordServer implements ChatGateway {
       if (!channel?.isTextBased() || !channel.isSendable()) throw new ToolError("Status channel unavailable");
       return await channel.send({content,embeds:[{footer:{text:toolProgressFooter}}],...(!event.turn.startsWith("task-seed:") && !event.turn.startsWith("command:") ? {reply:{messageReference:event.turn,failIfNotExists:false}} : {}),allowedMentions:{parse:[],repliedUser:false}});
     }).catch(error => logError("tool_status_display_failed", error, { stage: "Discord tool status", server: conversation.server, channel: conversation.channel, messageId: event.turn, tool: event.name }, true));
+  }
+  /** The Pro status message of a run: posted on its first pro.status, edited later, ended when the answer is posted (reply) or the turn fails. */
+  private proStatus({ conversation, event }: EngineEnvelope): void {
+    if ((event.type !== "pro.status" && event.type !== "turn.end") || conversation.server !== this.guildId) return;
+    if (isPrivateChannel(conversation.channel) && !isDirectMessageChannel(conversation.channel)) return;
+    if (!this.bot.accepts(conversation.server, conversation.channel)) return;
+    const key = JSON.stringify([conversation.server, conversation.channel, event.turn]);
+    if (event.type === "turn.end") {
+      if (event.status !== "done") void this.proProgress.finish(key, "Pro · stopped");
+      return;
+    }
+    void this.proProgress.update(key, event, async content => {
+      const channel = await this.client.channels.fetch(discordChannelId(conversation.channel));
+      if (!channel?.isTextBased() || !channel.isSendable()) throw new ToolError("Status channel unavailable");
+      return await channel.send({ content, allowedMentions: { parse: [], repliedUser: false } });
+    }).catch(error => logError("pro_status_display_failed", error, { stage: "Discord Pro status", server: conversation.server, channel: conversation.channel, messageId: event.turn }, true));
+  }
+  /**
+   * The /pro command. The bot quotes the prompt in the channel, then Slopbot gets it as a Pro request from the user who ran
+   * the command, replying to that quote. The normal channel rules, mutes and usage limit apply.
+   */
+  private async proCommand(interaction: ChatInputCommandInteraction): Promise<void> {
+    if (interaction.guildId !== this.guildId) return;
+    if (!this.bot.accepts(this.guildId, interaction.channelId)) {
+      await interaction.reply({ content: "Slopbot does not reply in this channel. An admin can add it with /slopbot channels.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const limit = await this.limiter.check(interaction.user.id);
+    if (!limit.allowed) {
+      await interaction.reply({ content: limitReply(limit.resetAt), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+      return;
+    }
+    // A muted user gets no answer and no notice, like a muted message. The command looks accepted.
+    if (mutedUsers(this.store.setting(this.guildId, MUTED_USERS_KEY))[interaction.user.id]) {
+      await interaction.reply({ content: "Slopbot is on it.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const prompt = interaction.options.getString("prompt", true);
+    try {
+      const quote = await interaction.reply({ content: `**Pro:** ${prompt}`.slice(0, 2000), allowedMentions: { parse: [] }, fetchReply: true });
+      const member = interaction.member && "displayName" in interaction.member ? interaction.member.displayName : undefined;
+      const incoming: Incoming = {
+        id: `app:${interaction.id}`, server: this.guildId, channel: interaction.channelId, author: interaction.user.id,
+        authorName: member ?? interaction.user.globalName ?? interaction.user.username,
+        authorAliases: [interaction.user.username, ...(interaction.user.globalName ? [interaction.user.globalName] : [])],
+        text: prompt, replyTo: quote.id, timestamp: interaction.createdTimestamp, pro: true,
+        botAuthor: false, mentionsBot: true, repliesToBot: false,
+      };
+      await this.bot.receive(incoming);
+    } catch (error) {
+      logError("command_failed", error, { stage: "pro command", server: this.guildId, messageId: interaction.id });
+      await interaction.followUp({ content: errorReply(error), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } }).catch(() => {});
+    }
   }
   /** Posts Confirm and Cancel for a stopped run_tools_code call. Only the pending record of that call is read. */
   private async postCodeConfirmation(channelId: string, turn: string, call: string): Promise<void> {
@@ -315,7 +372,7 @@ export class DiscordServer implements ChatGateway {
     const guild = await this.client.guilds.fetch(this.guildId);
     // set() replaces the whole list, so commands from older versions are removed.
     // /usage is a separate command, so /slopbot stays as it is.
-    await setGuildCommands(guild, runOnly => [buildToolCommands(this.tools, { runOnly }).toJSON(), buildUsageCommand().toJSON(), buildStopCommand().toJSON(), buildInboxCommand().toJSON(), ...(this.config.operations ? [buildFileReportCommand().toJSON()] : []), buildVoiceCommand().toJSON(), ...buildMessageApps().map(app => app.toJSON())]);
+    await setGuildCommands(guild, runOnly => [buildToolCommands(this.tools, { runOnly }).toJSON(), buildUsageCommand().toJSON(), buildProCommand().toJSON(), buildStopCommand().toJSON(), buildInboxCommand().toJSON(), ...(this.config.operations ? [buildFileReportCommand().toJSON()] : []), buildVoiceCommand().toJSON(), ...buildMessageApps().map(app => app.toJSON())]);
     // Slopbot registers no global commands. Old global commands stay visible and fail, so remove them.
     const global = await this.client.application?.commands.fetch();
     if (global?.size) await this.client.application!.commands.set([]);
@@ -652,7 +709,7 @@ export class DiscordServer implements ChatGateway {
       if (id) (await this.store.finishDelivery(id, result));
       outputs.push(result);
     }
-    await requestTimings.wait("Discord status cleanup", async () => { await engineEvents.idle(); await this.toolProgress.finish(JSON.stringify([message.server,message.channel,message.id])); });
+    await requestTimings.wait("Discord status cleanup", async () => { await engineEvents.idle(); await this.toolProgress.finish(JSON.stringify([message.server,message.channel,message.id])); await this.proProgress.finish(JSON.stringify([message.server,message.channel,message.id])); });
     // Web transcripts: the reply's runs are already saved, so their IDs are known now.
     const runIds = await this.store.requestRunIds(message.server, message.id);
     for (const output of outputs) await publishMessage(this.store, output, runIds, this.members).catch(error => logError("web_transcript_publish_failed", error, { server: this.guildId }, true));
