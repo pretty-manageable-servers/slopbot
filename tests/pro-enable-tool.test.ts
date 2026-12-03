@@ -100,3 +100,15 @@ test("pro_enable not in helper view", async t => {
   assert.ok(registry.definitions().some(tool => tool.name === "pro_enable"));
   assert.ok(!registry.readOnly().definitions().some(tool => tool.name === "pro_enable"));
 });
+
+test("a retry that replays a saved pro_enable result stays Pro", async t => {
+  let down = true;
+  const llm = new ScriptLLM((_p, n) => {
+    if (n === 0) return [call("pro_enable", 0)];
+    if (down) { down = false; throw new Error("provider down"); }
+    return text("done");
+  });
+  const { app } = setup(t, llm);
+  await assert.rejects(app.handle(message()), /provider down/);
+  assert.equal((await app.handle(message(), true))?.text, "done");
+});
