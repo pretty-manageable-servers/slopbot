@@ -97,7 +97,7 @@ export async function startLocalConsole(env: NodeJS.ProcessEnv = process.env): P
     return server;
   });
 
-  const personal = new PersonalServer({ config, store, llm: serverLlm, usage, access, team, directory, ...(images ? { images } : {}), ...(routing ? { degraded: routing } : {}) });
+  const personal = new PersonalServer({ chatReplied: message => titles.replied(message), config, store, llm: serverLlm, usage, access, team, directory, ...(images ? { images } : {}), ...(routing ? { degraded: routing } : {}) });
   const personalOpening = personal.ready(world.bot.id).then(() => personal.workspace);
   engine.add(PERSONAL_SERVER, personalOpening);
   openings.push(personalOpening);
