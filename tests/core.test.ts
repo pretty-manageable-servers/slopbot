@@ -8,7 +8,7 @@ import { FakeLLM } from "../src/adapters/fake-llm.js";
 import { SQLiteStore } from "../src/adapters/sqlite.js";
 import { promptItems, type Message, type ModelEvent, type Prompt } from "../src/domain.js";
 import type { LLM } from "../src/ports.js";
-import { DEFAULT_INSTRUCTIONS } from "../src/agent-runner.js";
+import { DEFAULT_INSTRUCTIONS } from "../src/prompt-template.js";
 const LEAN = DEFAULT_INSTRUCTIONS.replace(" {{features}}", ""); // the budgets below were tuned for the prompt without the feature list
 
 const scopes = [{ server: "s", channel: "c" }, { server: "s", channel: "thread" }];

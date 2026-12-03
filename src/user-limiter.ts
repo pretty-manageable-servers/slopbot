@@ -76,7 +76,7 @@ export class UserLimiter {
 
   /** True when a window with a limit has spent at least that limit. A Pro run wraps up here. */
   async overLimit(user: string, now = Date.now()): Promise<boolean> {
-    return (await this.states(user, now)).some(window => window.limit > 0 && window.spent >= window.limit);
+    return !(await this.check(user, now)).allowed;
   }
 
   /** True when a window has spent more than its limit plus the grace percent. Used between tool rounds. */

@@ -6,7 +6,7 @@ import { ByteTokenCounter } from '../src/context.js';
 import { wireMessages } from '../src/adapters/chat-completions.js';
 import { RequestError } from '../src/errors.js';
 import type { Prompt, ModelTool } from '../src/domain.js';
-import { DEFAULT_INSTRUCTIONS } from '../src/agent-runner.js';
+import { DEFAULT_INSTRUCTIONS } from '../src/prompt-template.js';
 const LEAN = DEFAULT_INSTRUCTIONS.replace(' {{features}}', ''); // the budgets below were tuned for the prompt without the feature list
 const schema: ModelTool = {type:'function',function:{name:'lookup',description:'Read state',parameters:{type:'object',properties:{step:{type:'integer'}},required:['step']}}};
 const checkpoint = '{"goal":"finish the task","constraints":[],"decisions":[],"disagreements":[],"progress":["Earlier reads completed; keep their recorded results."],"artifacts":[],"pending_actions":[]}';
