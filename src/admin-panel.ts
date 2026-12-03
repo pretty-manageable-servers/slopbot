@@ -11,7 +11,8 @@ import { limitOverride, savedLimit, USER_LIMIT_OVERRIDES_SETTING, USER_LIMIT_SCO
 import { activePrices, GLOBAL_SETTINGS_SCOPE, type ModelPrice } from "./usage-cost.js";
 import { modelsInUse } from "./usage-meter.js";
 import { UNKNOWN_USER, type MemberDirectory, type MemberProfile } from "./member-directory.js";
-import { DEFAULT_INSTRUCTIONS, fullSystemText } from "./agent-runner.js";
+import { fullSystemText } from "./agent-runner.js";
+import { DEFAULT_INSTRUCTIONS, expandPrompt, unknownPlaceholders } from "./prompt-template.js";
 import type { PresentationPolicy } from "./presentation/policy.js";
 import { newProviderKeyRow, WebKeySecrets } from "./web-keys.js";
 import { DEFAULT_KEY_CAPS, KEY_CAPS_SETTING, KEY_ERRORS_SETTING, KEYED_PROVIDERS, usageMonth, type KeyedProvider, type KeyError } from "./web-providers.js";
@@ -158,7 +159,7 @@ export class AdminPanel {
   fullSystemPrompt(): { text: string } {
     const saved = this.store.setting(GLOBAL_SETTINGS_SCOPE, SYSTEM_PROMPT_KEY);
     const base = typeof saved === "string" && saved.trim() !== "" ? saved.trim() : DEFAULT_INSTRUCTIONS;
-    return { text: fullSystemText(base, this.presentation) };
+    return { text: fullSystemText(expandPrompt(base), this.presentation) };
   }
 
   /** The global limits for every user, with the defaults from the config. */
@@ -320,6 +321,8 @@ export class AdminPanel {
     if (typeof input.text !== "string") throw new AdminInputError("The prompt must be text.");
     const text = input.text.trim();
     if (text.length > MAX_SYSTEM_PROMPT_CHARS) throw new AdminInputError(`The prompt must be ${MAX_SYSTEM_PROMPT_CHARS} characters or fewer.`);
+    const [unknown] = unknownPlaceholders(text);
+    if (unknown) throw new AdminInputError(`Unknown placeholder {{${unknown}}}. Use {{features}} or {{default}}.`);
     await this.store.setSetting(GLOBAL_SETTINGS_SCOPE, SYSTEM_PROMPT_KEY, text === "" ? null : text);
     return this.systemPrompt();
   }

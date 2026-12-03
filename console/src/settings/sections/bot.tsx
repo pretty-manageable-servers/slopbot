@@ -78,6 +78,7 @@ function SystemPromptGroup({ edit }: { edit: boolean }) {
                 <Markdown>{draft.trim() ? draft : prompt.default}</Markdown>
               </div>
             : <TextField multiline aria-label="Instructions" value={draft} onChange={setDraft} maxLength={prompt.max} rows={10} isDisabled={!edit} description={`${draft.length} / ${prompt.max}`} />}
+          {view === "write" && <p className="m-0 text-ui text-muted">Placeholders: {"{{features}}"} inserts Slopbot's current feature list, {"{{default}}"} inserts the built-in prompt.</p>}
         </div>
       </SettingsRow>
       <SettingsRow label="Default prompt" description="Replaces the saved prompt for all servers.">

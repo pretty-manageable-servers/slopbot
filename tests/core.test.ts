@@ -8,6 +8,8 @@ import { FakeLLM } from "../src/adapters/fake-llm.js";
 import { SQLiteStore } from "../src/adapters/sqlite.js";
 import { promptItems, type Message, type ModelEvent, type Prompt } from "../src/domain.js";
 import type { LLM } from "../src/ports.js";
+import { DEFAULT_INSTRUCTIONS } from "../src/agent-runner.js";
+const LEAN = DEFAULT_INSTRUCTIONS.replace(" {{features}}", ""); // the budgets below were tuned for the prompt without the feature list
 
 const scopes = [{ server: "s", channel: "c" }, { server: "s", channel: "thread" }];
 const message = (id: string, text = "hello", extra: Partial<Message> = {}): Message => ({
@@ -166,7 +168,7 @@ test("a failed task run releases its queue for the next input", async t => {
 
 test("an old reply target has priority over recent background under a small budget", async t => {
   const llm = new FakeLLM(); const store = new SQLiteStore(); t.after(() => store.close());
-  const app = new Application(store, llm, { allowedChannels: scopes, maxInputChars: 1922 });
+  const app = new Application(store, llm, { allowedChannels: scopes, maxInputChars: 1922, instructions: LEAN });
   await store.ingest(message("old", "The reply target describes repairing a bicycle.", { timestamp: 1 }));
   for (let i = 2; i < 12; i++) await store.ingest(message(String(i), "unrelated indexing status ".repeat(15), { timestamp: i }));
   await app.handle(message("current", "what is he doing there", { replyTo: "old", timestamp: 12 }));

@@ -6,6 +6,8 @@ import { ByteTokenCounter } from '../src/context.js';
 import { wireMessages } from '../src/adapters/chat-completions.js';
 import { RequestError } from '../src/errors.js';
 import type { Prompt, ModelTool } from '../src/domain.js';
+import { DEFAULT_INSTRUCTIONS } from '../src/agent-runner.js';
+const LEAN = DEFAULT_INSTRUCTIONS.replace(' {{features}}', ''); // the budgets below were tuned for the prompt without the feature list
 const schema: ModelTool = {type:'function',function:{name:'lookup',description:'Read state',parameters:{type:'object',properties:{step:{type:'integer'}},required:['step']}}};
 const checkpoint = '{"goal":"finish the task","constraints":[],"decisions":[],"disagreements":[],"progress":["Earlier reads completed; keep their recorded results."],"artifacts":[],"pending_actions":[]}';
 const message = {server:'s',channel:'t',taskId:'t',author:'alice',id:'request',text:'Finish the task',addressed:true};
@@ -44,7 +46,7 @@ test('history is checkpointed before selection so the first successful tool has 
     if(main===1) yield {kind:'text',payload:{text:'Previous task evidence: '+'h'.repeat(6000)}};
     else if(main===2) yield {kind:'tool_call',payload:[{id:'call_profile',name:'lookup',arguments:{step:1}}]};
     else yield {kind:'text',payload:{text:'Profile checked.'}};
-  }},{allowedChannels:[{server:'s',channel:'t'}],maxInputChars:8000,maxOutputTokens:1024,checkpointTokens:1024},undefined,
+  }},{allowedChannels:[{server:'s',channel:'t'}],maxInputChars:8000,maxOutputTokens:1024,checkpointTokens:1024,instructions:LEAN},undefined,
   {tools:{catalog:()=>'',schemas:()=>[schema],execute:async()=>{reads++;return 'Profile: alice. '+'p'.repeat(2000);}}});
   await app.handle({...message,id:'earlier',text:'Earlier task'});
   const reply=await app.handle(message);
