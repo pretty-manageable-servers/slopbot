@@ -15,11 +15,15 @@ function setup() {
     link: async (key, _name, seconds) => `https://s3.pmservers.org/bucket/${key}?seconds=${seconds}`,
   };
   const storage = new UserFileStorage(store, provider), registry = new ToolRegistry(store, async request => request.author === admin);
-  const inspected: string[] = [], sent: string[] = [], loaded: StorageScope[] = [];
-  registry.register(objectStorageTool({ storage, authorize: async () => {}, resolveAttachment: async () => ({ ...message, attachments: [{ name: 'file', url: 'https://cdn.discordapp.com/file' }] }), fetcher: { fetch: async () => Buffer.from('attachment') }, inspect: async (_context, file, bytes) => { inspected.push(file.storageScope!); return Buffer.from(bytes).toString(); }, send: async (context, file) => { sent.push(`${context.message.author}:${file.storageScope}`); }, sandbox: { read: async () => Buffer.from('sandbox') } }));
+  const inspected: string[] = [], copied: string[] = [], sent: string[] = [], loaded: StorageScope[] = [];
+  const session = { id: 'sandbox', run: async () => ({ stdout: '', stderr: '', exitCode: 0 }), read: async () => '', readBytes: async () => new Uint8Array(), write: async (_path: string, data: string | Uint8Array) => { copied.push(Buffer.from(data).toString()); }, renew: async () => {}, close: async () => {} };
+  const sandboxProvider = { create: async () => session, connect: async () => session } as unknown as SandboxProvider;
+  registry.register(objectStorageTool({ storage, authorize: async () => {}, resolveAttachment: async () => ({ ...message, attachments: [{ name: 'file', url: 'https://cdn.discordapp.com/file' }] }), fetcher: { fetch: async () => Buffer.from('attachment') }, inspect: async (_context, file, bytes) => { inspected.push(file.storageScope!); return Buffer.from(bytes).toString(); }, send: async (context, file) => { sent.push(`${context.message.author}:${file.storageScope}`); }, sandbox: { read: async () => Buffer.from('sandbox') }, store, provider: sandboxProvider }));
   let operation = 0;
   const call = (args: ToolArgs, author = alice, server = 'guild-a', id = `op-${++operation}`) => registry.invokeResult({ ...message, author, server }, 'file_store', args, id, 'agent');
-  return { store, storage, registry, blobs, call, inspected, sent, loaded };
+  /** read of a document copies it into the sandbox; this returns what was copied. */
+  const read = async (args: ToolArgs, author = alice, server = 'guild-a') => { await call({ ...args, action: 'read' }, author, server); return copied.at(-1); };
+  return { store, storage, registry, blobs, call, read, inspected, sent, loaded };
 }
 
 test('user files follow their owner across servers and stay separate from user_server and server paths', async t => {
@@ -30,8 +34,8 @@ test('user files follow their owner across servers and stay separate from user_s
   await f.call({ action: 'write', path: 'same.txt', text: 'Alice guild B' }, alice, 'guild-b');
   const global = await f.storage.read('guild-b', alice, alice, 'same.txt', 'user');
   assert.equal(Buffer.from(global.bytes).toString(), 'global Alice'); assert.ok(global.file.key.startsWith(`users/${alice}/`));
-  assert.equal((await f.call({ action: 'read', path: 'same.txt' })).text, 'Alice guild A');
-  assert.equal((await f.call({ action: 'read', path: 'same.txt' }, alice, 'guild-b')).text, 'Alice guild B');
+  assert.equal((await f.read({ path: 'same.txt' })), 'Alice guild A');
+  assert.equal((await f.read({ path: 'same.txt' }, alice, 'guild-b')), 'Alice guild B');
   const shared = await f.storage.read('guild-a', bob, bob, 'same.txt', 'server');
   assert.equal(Buffer.from(shared.bytes).toString(), 'shared guild A'); assert.ok(shared.file.key.startsWith('servers/guild-a/shared/'));
   await assert.rejects(f.call({ action: 'info', storage_scope: 'server', path: 'same.txt' }, alice, 'guild-b'), /not found/);
@@ -58,18 +62,18 @@ test('server files allow member uploads and reads, but only creator or admin can
   const base = { storage_scope: 'server', path: 'handbook.txt' };
   await f.call({ ...base, action: 'write', text: 'original' });
   assert.match((await f.call({ action: 'list', storage_scope: 'server' }, bob)).text, /handbook/);
-  assert.equal((await f.call({ ...base, action: 'read' }, bob)).text, 'original');
+  assert.equal((await f.read({ ...base }, bob)), 'original');
   for (const args of [{ ...base, action: 'write', text: 'attack', overwrite: true }, { ...base, action: 'delete' }, { ...base, action: 'unpublish' }, { ...base, action: 'publish' }]) await assert.rejects(f.call(args, bob), /creator or a server admin/);
   await f.call({ ...base, action: 'write', text: 'admin revised', overwrite: true }, admin);
-  assert.equal((await f.call({ ...base, action: 'read' }, bob)).text, 'admin revised');
+  assert.equal((await f.read({ ...base }, bob)), 'admin revised');
   const file = (await f.storage.entry('guild-a', bob, bob, 'handbook.txt', false, 'server')).file;
   assert.equal(file.createdBy, alice);
   await f.call({ ...base, action: 'unpublish' }, admin);
   await assert.rejects(f.call({ ...base, action: 'info' }, bob), /not shared/);
   await assert.rejects(f.call({ ...base, action: 'write', text: 'squat', overwrite: true }, bob), /not shared/);
   assert.equal((await f.call({ ...base, action: 'list' }, bob)).text, 'No matching stored files.');
-  assert.equal((await f.call({ ...base, action: 'read' }, alice)).text, 'admin revised');
-  assert.equal((await f.call({ ...base, action: 'read' }, admin)).text, 'admin revised');
+  assert.equal((await f.read({ ...base }, alice)), 'admin revised');
+  assert.equal((await f.read({ ...base }, admin)), 'admin revised');
   await f.call({ ...base, action: 'delete' }, alice);
   await assert.rejects(f.call({ ...base, action: 'info' }, admin), /not found/);
 });
@@ -79,11 +83,11 @@ test('all three scopes support attachment saves, inspection, links, DM and sandb
   for (const storage_scope of ['user', 'server', 'user_server'] as const) {
     const base = { storage_scope, path: 'file.bin' };
     await f.call({ ...base, action: 'save_attachment' });
-    assert.equal((await f.call({ ...base, action: 'read' })).text, 'attachment');
+    assert.equal((await f.read({ ...base })), 'attachment');
     assert.equal((await f.call({ ...base, action: 'link' })).artifacts?.length, 1);
     await f.call({ ...base, action: 'send' });
     await f.call({ storage_scope, action: 'save_sandbox', path: 'output.bin', sandbox_path: '/tmp/output' });
-    assert.equal((await f.call({ storage_scope, action: 'read', path: 'output.bin' })).text, 'sandbox');
+    assert.equal((await f.read({ storage_scope, path: 'output.bin' })), 'sandbox');
   }
   assert.equal(f.sent.length, 3);
 });
@@ -122,12 +126,12 @@ test('old personal-within-server files keep their paths, ownership and visibilit
   const file = { owner: alice, path: 'legacy', key: 'old-key', size: 3, contentType: 'text/plain', public: false, updatedAt: 0 };
   f.blobs.set(file.key, Buffer.from('old'));
   await f.store.putRecord('guild-a', 'stored_file', JSON.stringify([alice, file.path]), file, 0);
-  assert.equal((await f.call({ action: 'read', path: 'legacy' })).text, 'old');
+  assert.equal((await f.read({ path: 'legacy' })), 'old');
   const info = JSON.parse((await f.call({ action: 'info', path: 'legacy' })).text);
   assert.equal(info.storage_scope, 'user_server'); assert.equal(info.server, 'guild-a'); assert.equal(info.creator, alice);
   await assert.rejects(f.call({ action: 'info', storage_scope: 'user', path: 'legacy' }), /not found/);
   await f.call({ action: 'publish', path: 'legacy' });
-  assert.equal((await f.call({ action: 'read', path: 'legacy', owner: alice }, bob)).text, 'old');
+  assert.equal((await f.read({ path: 'legacy', owner: alice }, bob)), 'old');
 });
 
 test('file_store to_sandbox uses the selected scope and requester admin status', async t => {

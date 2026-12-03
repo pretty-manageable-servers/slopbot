@@ -131,7 +131,7 @@ export interface StorageServices {
   authorize(message: Message): Promise<void>;
   resolveAttachment(message: Message, id: string | undefined): Promise<Message>;
   fetcher?: FileFetcher;
-  /** A file without a key is a message attachment, not a stored file. */
+  /** Inspects an image with a vision model. A file without a key is a message attachment, not a stored file. */
   inspect(context: ToolContext, file: StoredFile, bytes: Uint8Array, question: string): Promise<string>;
   send(context: ToolContext, file: StoredFile, bytes: Uint8Array): Promise<void>;
   /** Needed by save_sandbox: reads a file of the task sandbox. */
@@ -142,6 +142,23 @@ export interface StorageServices {
   /** The probed profile. Its home is where relative to_sandbox paths start. */
   profile?: SandboxProfile;
 }
+const isImage = (file: Pick<StoredFile, 'path' | 'contentType'>) => /^image\//i.test(file.contentType) || /\.(png|jpe?g|webp|gif|avif|tiff?)$/i.test(file.path);
+/** How to read a copied document in the sandbox, by type. */
+function readHint(file: Pick<StoredFile, 'path' | 'contentType'>, target: string): string {
+  const name = file.path.toLowerCase(), type = file.contentType.toLowerCase();
+  if (type.includes('pdf') || name.endsWith('.pdf')) return `pdftotext -layout ${target} - | rg ...`;
+  if (/\.(docx|odt|epub|rtf)$/.test(name) || type.includes('wordprocessingml') || type.includes('opendocument') || type.includes('epub')) return `pandoc -t plain ${target} | rg ...`;
+  return `rg ... ${target} (or cat ${target})`;
+}
+/** read of a document: copies the bytes into the task sandbox for shell tools instead of asking a model. Images are inspected instead. */
+async function readIntoSandbox(services: StorageServices, context: ToolContext, file: StoredFile, bytes: Uint8Array, requested: unknown): Promise<string> {
+  const store = services.store, provider = services.provider;
+  if (!store || !provider) throw new ToolError('The sandbox is not available here, so documents cannot be read.');
+  const { session, home } = await sandboxSession(store, provider, context.message, context.operationId);
+  const target = resolveSandboxPath(typeof requested === 'string' && requested.trim() ? requested : file.path.split('/').pop()!, services.profile?.home ?? home);
+  await session.write(target, bytes);
+  return `Copied ${file.path} to ${target} (${bytes.length} bytes). Read it in the sandbox, e.g. ${readHint(file, target)}`;
+}
 /** read without a path inspects a message attachment (the current or replied-to one, or message_id + attachment) without storing it. */
 const readsAttachment = (args: Record<string, unknown>) => args.action === 'read' && args.path === undefined;
 const readActions = ['list', 'info', 'read', 'link'];
@@ -149,7 +166,7 @@ const readActions = ['list', 'info', 'read', 'link'];
 export function objectStorageTools(services: StorageServices): ToolDefinition[] {
   const base = objectStorageTool(services), action = base.fields.action!;
   const read: ToolDefinition = { ...base, name: 'file_store', surface: 'top', needs: ['files'], retrySafe: true,
-    description: 'Read persistent files: list, info, read (answers a question about a stored file; images and documents are supported), or link (a download link). Personal files are private by default; server files are shared by default.',
+    description: 'Read persistent files: list, info, read (images are inspected with a question; any other file is copied into the task sandbox to read with shell tools), or link (a download link). Personal files are private by default; server files are shared by default.',
     fields: { ...base.fields, action: { ...action, choices: readActions, description: 'File read action: list, info, read or link.' } } };
   const write: ToolDefinition = { ...base, name: 'file_store_write', needs: ['files'],
     description: 'Change persistent files: save a Discord attachment, write text, save or load sandbox files, copy, send by DM, publish, unpublish or delete. Personal files are owner-controlled; server files can be changed by their creator or a server admin. Publishing global user files makes them discoverable across servers.',
@@ -176,10 +193,10 @@ export function objectStorageTool(services: StorageServices): ToolDefinition {
       attachment: { type: 'integer', min: 0, max: 19, description: 'Attachment index, default 0' },
       text: { type: 'string', max: 64000, description: 'UTF-8 content for write' },
       content_type: { type: 'string', max: 100, description: 'MIME type for writes/sandbox saves, default text/plain or application/octet-stream' },
-      sandbox_path: { type: 'string', max: 1024, description: 'Absolute sandbox path for save_sandbox or to_sandbox' },
+      sandbox_path: { type: 'string', max: 1024, description: 'Absolute sandbox path for save_sandbox or to_sandbox; optional for read of a document' },
       destination: { type: 'string', max: 300, description: 'New path in destination_scope for copy' },
       overwrite: { type: 'boolean', description: 'Explicitly replace your existing path; personal replacement becomes private; server replacement is shared' },
-      question: { type: 'string', max: 2000, description: 'Question for inspecting a stored file; images and documents are supported' },
+      question: { type: 'string', max: 2000, description: 'read: question about an image. Documents are copied to the sandbox instead (optional sandbox_path), not answered.' },
       seconds: { type: 'integer', min: 60, max: 604800, description: 'Download link lifetime, default 3600 seconds, maximum seven days' },
     },
     writes: args => !readActions.includes(String(args.action)),
@@ -234,12 +251,12 @@ export function objectStorageTool(services: StorageServices): ToolDefinition {
         const bytes = await fetcher.fetch(attachment);
         await context.assertActive();
         const file: StoredFile = { owner: source.author, path: attachment.name, key: '', size: bytes.length, contentType: attachment.contentType ?? 'application/octet-stream', public: false, updatedAt: Date.now() };
-        return { text: await services.inspect(context, file, bytes, String(args.question ?? context.message.text)), sources: [{ kind: 'message' as const, server: source.server, channel: source.channel, id: source.id }] };
+        return { text: isImage(file) ? await services.inspect(context, file, bytes, String(args.question ?? context.message.text)) : await readIntoSandbox(services, context, file, bytes, args.sandbox_path), sources: [{ kind: 'message' as const, server: source.server, channel: source.channel, id: source.id }] };
       }
       if (['read', 'send', 'copy', 'to_sandbox'].includes(String(args.action))) {
         const { file, bytes } = await services.storage.read(server, author, owner, path, scope, context.isAdmin);
         await context.assertActive();
-        if (args.action === 'read') return { text: await services.inspect(context, file, bytes, String(args.question ?? context.message.text)) };
+        if (args.action === 'read') return { text: isImage(file) ? await services.inspect(context, file, bytes, String(args.question ?? context.message.text)) : await readIntoSandbox(services, context, file, bytes, args.sandbox_path) };
         if (args.action === 'send') { await services.send(context, file, bytes); return `Sent ${path} to you by Discord DM.`; }
         if (args.action === 'to_sandbox') {
           const store = services.store, provider = services.provider;
