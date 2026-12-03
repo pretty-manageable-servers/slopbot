@@ -31,7 +31,7 @@ class ScriptLlm implements LLM {
 async function run(llm: ScriptLlm, leadText = "draft one", over = false) {
   const store = new SQLiteStore();
   const rates: (number | undefined)[] = [];
-  const usage = { overLimit: async () => over, record: async (who: { rate?: number } | undefined) => { rates.push(who?.rate); } } as unknown as UsageMeter;
+  const usage = { overLimit: async () => over, overLimitAfterAutoReset: async () => ({ over, used: [] }), record: async (who: { rate?: number } | undefined) => { rates.push(who?.rate); } } as unknown as UsageMeter;
   await store.startRun("lead", message, prompt);
   const text = await createProServices({ llm, usage, store }).finish({ message, prompt, leadText, runId: "lead", signal: new AbortController().signal });
   store.close();

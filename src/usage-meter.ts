@@ -9,7 +9,7 @@ import { UserLimiter, type UserLimitStore } from "./user-limiter.js";
 import { activePrices, GLOBAL_SETTINGS_SCOPE, usageCostMicros, usageTokens, type ModelPrice, type PriceTable } from "./usage-cost.js";
 
 /** The user who pays for a model call: the author of the message that caused it. `rate` multiplies the cost; default 1. */
-export interface Attribution { server: string; user: string; rate?: number }
+export interface Attribution { server: string; user: string; rate?: number; /** Set on Pro runs only: the message id. Only Pro runs may auto-use banked resets. */ run?: string }
 
 // Used when an LLM does not name its model. Such calls get the fallback price.
 export const UNKNOWN_MODEL = "unknown-model";
@@ -21,7 +21,17 @@ const counter = new ByteTokenCounter();
 /** Bot messages have no payer. Returns undefined for them, so their model calls are not charged. */
 export function attribution(message: Message): Attribution | undefined {
   if (message.isBot) return undefined;
-  return message.pro === true ? { server: message.server, user: message.author, rate: PRO_USAGE_MULTIPLIER } : { server: message.server, user: message.author };
+  return message.pro === true ? { server: message.server, user: message.author, rate: PRO_USAGE_MULTIPLIER, run: message.id } : { server: message.server, user: message.author };
+}
+
+const autoKey = (who: Attribution): string => JSON.stringify([who.server, who.user, who.run]);
+
+/** The line added to a Pro reply that auto-used banked resets, e.g. "_Used 1 banked 5h reset to keep Pro working._" */
+export function autoResetNote(kinds: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const kind of kinds) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const parts = [...counts].map(([kind, count]) => `${count} banked ${kind} reset${count === 1 ? "" : "s"}`);
+  return parts.length ? `_Used ${parts.join(" and ")} to keep Pro working._` : "";
 }
 
 /** Estimated usage for a call whose provider sent none: the input estimate plus the full output budget. */
@@ -34,6 +44,9 @@ export type UsageStore = UserLimitStore & Pick<Store, "addTokenTotals">;
 
 /** Charges model calls to users. Prices come from the saved settings over the configured table. */
 export class UsageMeter {
+  private readonly spending = new Map<string, Promise<void>>();
+  private readonly autoUsed = new Map<string, string[]>();
+
   constructor(readonly limiter: UserLimiter, private readonly prices: () => PriceTable, private readonly fallback: ModelPrice, private readonly totals?: Pick<Store, "addTokenTotals">) {}
 
   /** Adds one model call's cost, priced with the given model id, and counts its tokens in the lifetime totals. Nothing is charged without a payer. */
@@ -52,6 +65,47 @@ export class UsageMeter {
   /** True when the payer has reached the limit (before grace). Bot work has no payer. */
   async overLimit(who: Attribution | undefined): Promise<boolean> {
     return who ? this.limiter.overLimit(who.user) : false;
+  }
+
+  /**
+   * The Pro limit check. When a window is over its limit and a reset of the same kind is banked, spends it so the run keeps going.
+   * `used` lists the kinds this call spent. Checks that race for one user share one spend: only the first reports it.
+   * Without a Pro attribution (no `run`) this is the plain overLimit.
+   */
+  async overLimitAfterAutoReset(who: Attribution | undefined): Promise<{ over: boolean; used: string[] }> {
+    if (!who || !(await this.limiter.overLimit(who.user))) return { over: false, used: [] };
+    if (who.run === undefined) return { over: true, used: [] };
+    const pending = this.spending.get(who.user);
+    let used: string[] = [];
+    if (pending) await pending;
+    else {
+      const spend = this.spendResets(who.user);
+      this.spending.set(who.user, spend.then(() => undefined, () => undefined));
+      try { used = await spend; } finally { this.spending.delete(who.user); }
+    }
+    if (used.length) {
+      this.autoUsed.set(autoKey(who), [...this.autoUsed.get(autoKey(who)) ?? [], ...used]);
+      for (const kind of used) console.info(JSON.stringify({ type: "auto_reset_used", server: who.server, user: who.user, kind }));
+    }
+    return { over: await this.limiter.overLimit(who.user), used };
+  }
+
+  /** The reset kinds auto-used during a Pro run, once. Empty after that. */
+  takeAutoResets(who: Attribution | undefined): string[] {
+    if (!who) return [];
+    const used = this.autoUsed.get(autoKey(who)) ?? [];
+    this.autoUsed.delete(autoKey(who));
+    return used;
+  }
+
+  /** Spends one reset for each window that is over its limit and has one banked. The week reset clears both windows, so it goes first and the state is read again before each spend. */
+  private async spendResets(user: string): Promise<string[]> {
+    const used: string[] = [];
+    for (const kind of ["week", "5h"]) {
+      const window = (await this.limiter.usage(user)).find(item => item.kind === kind);
+      if (window && window.limit > 0 && window.spent >= window.limit && window.banked > 0 && await this.limiter.useReset(user, kind)) used.push(kind);
+    }
+    return used;
   }
 
   /** True when the payer is past the grace limit. Bot work has no payer, so it is never stopped here. */

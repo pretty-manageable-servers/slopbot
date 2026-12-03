@@ -33,7 +33,7 @@ function setup(t: { after(fn: () => void): void }, llm: LLM, options: { rates?: 
     catalog: () => "",
     execute: async (m: Message, c: ToolCall) => { seen.push(m.pro === true); return c.name === "pro_enable" ? proEnable.execute({ message: m } as never, {}) : "ok"; },
   };
-  const usage = { overLimit: async () => false, overGrace: async (who: { rate?: number } | undefined) => { options.rates?.push(who?.rate); return false; }, record: async (who: { rate?: number } | undefined) => { options.rates?.push(who?.rate); } } as unknown as UsageMeter;
+  const usage = { overLimit: async () => false, overLimitAfterAutoReset: async () => ({ over: false, used: [] }), takeAutoResets: () => [], overGrace: async (who: { rate?: number } | undefined) => { options.rates?.push(who?.rate); return false; }, record: async (who: { rate?: number } | undefined) => { options.rates?.push(who?.rate); } } as unknown as UsageMeter;
   const app = new Application(store, llm, base, undefined, { tools, usage, ...(options.finish ? { pro: { finish: options.finish } } : {}) } as never);
   return { app, proEnable, seen };
 }

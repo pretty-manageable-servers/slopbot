@@ -39,7 +39,7 @@ function setup(t: { after(fn: () => void): void }, llm: LLM, options: { policy?:
   return { store, app, executed };
 }
 /** The usage meter at two levels: `limit` is 100% of the limit, `pastGrace` is limit plus grace. */
-const levels = (limit: () => boolean, pastGrace: () => boolean = () => false): UsageMeter => ({ overLimit: async () => limit() || pastGrace(), overGrace: async () => pastGrace(), record: async () => undefined }) as unknown as UsageMeter;
+const levels = (limit: () => boolean, pastGrace: () => boolean = () => false): UsageMeter => ({ overLimit: async () => limit() || pastGrace(), overLimitAfterAutoReset: async () => ({ over: limit() || pastGrace(), used: [] }), takeAutoResets: () => [], overGrace: async () => pastGrace(), record: async () => undefined }) as unknown as UsageMeter;
 const grace = (flag: () => boolean): UsageMeter => levels(flag, flag);
 
 test("pro run passes 64 rounds", async t => {

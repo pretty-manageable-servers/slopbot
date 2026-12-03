@@ -21,7 +21,7 @@ import { ProLiveStatus } from "./pro/live-status.js";
 import { instructionsApply, instructionsBlock, type UserInstructionsStore } from "./user-instructions.js";
 import { projectBlock, type ProjectStore } from "./projects.js";
 import type { Recall } from "./memory.js";
-import { attribution, streamMetered, type UsageMeter } from "./usage-meter.js";
+import { attribution, autoResetNote, streamMetered, type UsageMeter } from "./usage-meter.js";
 import { GLOBAL_SETTINGS_SCOPE } from "./usage-cost.js";
 import { ByteTokenCounter, CalibratedTokenCounter, DEFAULT_BYTES_PER_TOKEN, DEFAULT_CONTEXT_TOKENS, DEFAULT_OUTPUT_TOKENS, type TokenCounter } from "./context.js";
 import { surfaceOf } from "./engine/api.js";
@@ -85,6 +85,13 @@ export interface Policy {
   readonly instructions?: string;
 }
 
+/** Takes the queued messages of the requester behind a running request, so the run answers them (see pendingNotes). */
+export interface Steering {
+  claim(request: Message): Promise<Message[]>;
+  /** Gives claimed messages back to the queue. Used when the run ends without an answer. */
+  release(request: Message, ids: readonly string[]): Promise<void>;
+}
+
 export class AgentRunner {
   private readonly active = new Map<string, { machine: HarnessMachine; controller: AbortController; step(event: HarnessEvent): Promise<void> }>();
   private readonly prefix: readonly PromptItem[];
@@ -98,7 +105,7 @@ export class AgentRunner {
   private readonly renderer: ReplyRenderer;
 
   constructor(private readonly store: Store, private readonly llm: LLM, private readonly policy: Policy,
-    recall?: Recall, private readonly services: { pro?: ProServices; profiles?: ProfileStore; tools?: ToolExecutor; counter?: TokenCounter; harness?: HarnessJournal; presentation?: PresentationPolicy; sandboxPrompt?: string; onToolActivity?: ToolActivityObserver; usage?: UsageMeter; images?: import('./model-images.js').ImageSource; instructions?: import('./user-instructions.js').UserInstructionsStore; projects?: Pick<ProjectStore, "project" | "projectFiles"> } = {}) {
+    recall?: Recall, private readonly services: { pro?: ProServices; profiles?: ProfileStore; tools?: ToolExecutor; counter?: TokenCounter; harness?: HarnessJournal; presentation?: PresentationPolicy; sandboxPrompt?: string; onToolActivity?: ToolActivityObserver; steering?: Steering; usage?: UsageMeter; images?: import('./model-images.js').ImageSource; instructions?: import('./user-instructions.js').UserInstructionsStore; projects?: Pick<ProjectStore, "project" | "projectFiles"> } = {}) {
     if (policy.maxToolRounds !== undefined && (!Number.isSafeInteger(policy.maxToolRounds) || policy.maxToolRounds < 1 || policy.maxToolRounds > 1000)) throw new Error("maxToolRounds must be an integer from 1 to 1000");
     this.recentMessages = policy.recentMessages ?? 12;
     this.allowedChannels = new Set(policy.allowedChannels.map(scope => JSON.stringify([scope.server, scope.channel])));
@@ -326,12 +333,15 @@ export class AgentRunner {
       await this.services.harness?.recordHarness(message, state, event);
     };
     this.active.set(key, { machine, controller, step });
+    const steered: Message[] = [];
     try {
       await step({ type: "SendMessage" });
       const partial = saved?.kind === "StreamingFailed" || saved?.kind === "StreamingInterrupted" || saved?.kind === "Streaming" || saved?.kind === "InterruptingStream"
         ? await this.store.partialReply?.(message) : undefined;
-      return await this.runActive(message, machine, step, controller.signal, taskKey, partial);
+      return await this.runActive(message, machine, step, controller.signal, taskKey, partial, steered);
     } catch (error) {
+      // No answer came, so the steered messages go back to the queue. A stopped one was cancelled by the stop and stays cancelled.
+      if (steered.length) await this.services.steering?.release(message, steered.map(item => item.id)).catch(releaseError => logError("steer_release_failed", releaseError, { server: message.server, messageId: message.id }));
       if (error instanceof RequestGone) { console.log(JSON.stringify({ type: "run_stopped_request_deleted", server: message.server, channel: message.channel, messageId: message.id })); return undefined; }
       if (controller.signal.aborted) {
         if (nextStep(machine.state).kind === "stream") await step({ type: "Interrupt" });
@@ -340,10 +350,10 @@ export class AgentRunner {
       }
       if (nextStep(machine.state).kind === "stream") await step({ type: "StreamFailed" });
       throw error;
-    } finally { this.active.delete(key); }
+    } finally { this.active.delete(key); this.services.usage?.takeAutoResets(attribution(message)); }
   }
 
-  private async runActive(initial: Message, machine: HarnessMachine, step: (event: HarnessEvent) => Promise<void>, signal: AbortSignal, taskKey?: string, partial?: string): Promise<Reply> {
+  private async runActive(initial: Message, machine: HarnessMachine, step: (event: HarnessEvent) => Promise<void>, signal: AbortSignal, taskKey?: string, partial?: string, steered: Message[] = []): Promise<Reply> {
     // The run's message. pro_enable swaps in a Pro copy, so every later read of pro and every charge sees Pro.
     let message = initial;
     const tools = this.services.tools?.snapshot?.() ?? this.services.tools;
@@ -398,6 +408,15 @@ export class AgentRunner {
         const text = authoredSourceText(stored);
         if (text !== requestText) { requestText = text; notes.push({ role: "user", contextOnly: true, content: `The user edited their request to: ${text}` }); }
       }
+      // A queued message of the same user is part of this run. The model answers it in its final reply, and it gets no job of its own.
+      if (this.services.steering && !message.isBot) {
+        for (const item of await this.services.steering.claim(message)) {
+          steered.push(item); sources.add(item.id);
+          const text = authoredSourceText(item);
+          const files = (item.attachments ?? []).map(file => `[Attachment ${file.name}, type ${file.contentType ?? "unknown"}: ${file.url}]`);
+          notes.push({ role: "user", contextOnly: true, sourceIds: [item.id], content: ["The user sent a new message while you were working. Take it into account and adjust; answer it in your final reply:", text, ...files].filter(Boolean).join("\n") });
+        }
+      }
       const now = await recentWindow();
       if (now) {
         const lines: string[] = [];
@@ -405,7 +424,7 @@ export class AgentRunner {
         const quote = (item: Message) => JSON.stringify(authoredSourceText(item).replace(/\s+/g, " ").slice(0, 200));
         for (const [id, item] of now) {
           const before = channelBefore.get(id);
-          if (!before) lines.push(`- new message from ${who(item)}: ${quote(item)}`);
+          if (!before) { if (!steered.some(claimed => claimed.id === id)) lines.push(`- new message from ${who(item)}: ${quote(item)}`); }
           else if (sourceFingerprint(before) !== sourceFingerprint(item)) lines.push(`- ${who(item)} edited a message: ${quote(item)}`);
         }
         // A message missing from the newest window was deleted, or pushed out by newer messages. Only a deleted one is a change.
@@ -591,7 +610,7 @@ export class AgentRunner {
       const overGrace = (await this.services.usage?.overGrace(attribution(message))) === true;
       const toolsStopped = overGrace;
       // A Pro run that is out of time, usage or context stops its tools and writes one last answer.
-      const wrapNow = message.pro === true && (compactFailed || (await this.services.usage?.overLimit(attribution(message))) === true || Date.now() >= deadline);
+      const wrapNow = message.pro === true && (compactFailed || ((round > 0 ? (await this.services.usage?.overLimitAfterAutoReset(attribution(message)))?.over : await this.services.usage?.overLimit(attribution(message))) === true) || Date.now() >= deadline);
       let wrapped = false;
       const wrapUp = async (id: string): Promise<string> => {
         wrapped = true;
@@ -636,7 +655,7 @@ export class AgentRunner {
         if (!this.accepts(message)) throw contextChangedError(message, await this.store.lastContextChange?.(message.server, message.channel), { expectedVersion: sourceVersion, actualVersion: await this.store.contextVersion(message.server, message.channel) });
         let calls = fixedAnswer === undefined && !wrapped ? generatedCalls ?? (fixedText !== undefined ? parseToolCalls(text) : undefined) : undefined;
         if (calls && !this.services.tools) throw new ToolError("Tool request cannot execute: tools are unavailable");
-        if (calls && message.pro && ((await this.services.usage?.overLimit(attribution(message))) === true || Date.now() >= deadline)) {
+        if (calls && message.pro && ((await this.services.usage?.overLimitAfterAutoReset(attribution(message)))?.over === true || Date.now() >= deadline)) {
           // The limit was reached during this model call. Its tool request is dropped and the wrap-up writes the answer.
           await this.store.finishToolRun(runId, text);
           runId = randomUUID();
@@ -665,8 +684,11 @@ export class AgentRunner {
         const rendered = await this.renderer.render(message.server, text, quoteAnswer !== undefined);
         const sourcePlace = { server: message.server, channel: seed.channel ?? message.channel };
         // Only model text is linked. Code and tool text (quotes, source links, task notices) is shown as it is.
-        const shown = fromModel ? linkRefs(rendered, refs, { server: message.server, channel: message.channel }, knownUsers, sourcePlace) : rendered;
-        return { runId, text: shown, contextVersion: sourceVersion, toolActivity: activity, ...(ui ? {ui} : {}) };
+        const linked = fromModel ? linkRefs(rendered, refs, { server: message.server, channel: message.channel }, knownUsers, sourcePlace) : rendered;
+        // A Pro run that spent banked resets says so on its last line.
+        const resetNote = autoResetNote(this.services.usage?.takeAutoResets(attribution(message)) ?? []);
+        const shown = resetNote ? `${linked}\n\n${resetNote}` : linked;
+        return { runId, text: shown, contextVersion: sourceVersion, ...(steered.length ? { steered: steered.map(item => item.id) } : {}), toolActivity: activity, ...(ui ? {ui} : {}) };
       } catch (error) {
         const unfinished = activity.filter(item => item.status === 'running');
         if (unfinished.length) {

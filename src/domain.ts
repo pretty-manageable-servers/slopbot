@@ -109,6 +109,8 @@ export interface Reply {
   readonly runId: string;
   readonly text: string;
   readonly contextVersion?: number;
+  /** Queued messages of the same user that this run took as steering. The reply answers them too. */
+  readonly steered?: readonly string[];
 }
 
 export function promptItems(prompt: Prompt): readonly PromptItem[] {

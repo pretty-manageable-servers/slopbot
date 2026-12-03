@@ -48,7 +48,7 @@ export function createProServices(deps: { llm: LLM; usage?: UsageMeter | undefin
       const { message, leadText, signal } = input;
       const { tools: _tools, ...prompt } = input.prompt;
       // Past the usage limit no more drafts or judge run; the lead text is the answer.
-      if ((await usage?.overLimit(attribution(message))) === true) return leadText;
+      if ((await usage?.overLimitAfterAutoReset(attribution(message)))?.over === true) return leadText;
       // The lead's answer is the first draft. Each other draft counts when its call ends.
       let done = 1;
       status(input, "drafting", done);
