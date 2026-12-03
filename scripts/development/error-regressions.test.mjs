@@ -11,6 +11,7 @@ const load = path => import(pathToFileURL(resolve(root, `dist/src/${path}.js`)).
 const { SQLiteStore } = await load('adapters/sqlite');
 const { Application } = await load('application');
 const { ChatCompletionsLLM } = await load('adapters/chat-completions');
+const { DEFAULT_INSTRUCTIONS } = await load('prompt-template'); // budgets below were tuned for the prompt without the feature list
 const request = { server: 's', channel: 'c', author: 'person', id: 'request', text: 'Complete the reads', addressed: true };
 const schema = { type: 'function', function: { name: 'read', description: 'Read source evidence', parameters: { type: 'object', properties: {} } } };
 const summary = JSON.stringify({ goal: 'Finish the reads', constraints: [], decisions: [], disagreements: [], progress: ['Earlier reads completed.'], artifacts: [], pending_actions: [] });
@@ -58,7 +59,7 @@ test('history selection leaves room for the first successful tool result', async
     if (++replies === 1) yield { kind: 'text', payload: { text: 'Previous evidence: ' + 'h'.repeat(5000) } };
     else if (replies === 2) yield { kind: 'tool_call', payload: [{ id: 'call_profile', name: 'read', arguments: {} }] };
     else { assert.ok(input.inputs.some(item => item.content.includes('x'.repeat(1900))), 'History packing must preserve working space for the tool evidence'); yield { kind: 'text', payload: { text: 'First read finished.' } }; }
-  } }, { allowedChannels: [{ server: 's', channel: 'c' }], maxInputChars: 8000, maxOutputTokens: 1024 }, undefined,
+  } }, { allowedChannels: [{ server: 's', channel: 'c' }], maxInputChars: 8000, maxOutputTokens: 1024, instructions: DEFAULT_INSTRUCTIONS.replace(' {{features}}', '') }, undefined,
     { tools: { catalog: () => '', schemas: () => [schema], execute: async () => { reads++; return { text: 'Source result: ' + 'x'.repeat(4000) }; } } });
   await app.handle({ ...request, taskId: 'task' });
   assert.equal((await app.handle({ ...request, id: 'next', taskId: 'task' }))?.text, 'First read finished.'); assert.equal(reads, 1);

@@ -131,3 +131,27 @@ Automatic task-thread routing is declared in src/thread-policy.ts. Writes by cha
 
 ## global_profiles
 Profiles accept scope:server (default) or scope:global. Global account fields are readable across servers but only the owner may edit, remove, inspect history or undo them, with no admin override or editable-by-others setting. Publish global fields only when explicitly requested. Global fields omit server identity and source-channel metadata and remain until the owner changes or removes them. In model context, owner global fields override same-named server fields.
+
+## pro_mode
+Pro mode makes one request think longer. Users turn it on with the Pro switch in the web chat or the Discord /pro command (prompt option). The model can call pro_enable, only when the user clearly asks for Pro or deep thinking or says yes to its offer; it may suggest Pro for a hard task but never turns it on itself. A Pro run costs twice the usage, runs for one hour at most, and wraps up with its best answer when the time or usage limit is reached. The lead agent has no tool round limit and may hand read-only sub-jobs to helper subagents with helper_run (up to 4 at once). The final answer is built from 3 drafts and checked by a judge. Constants are in src/generation-policy.ts.
+
+## effort
+Reasoning effort is low, medium or xhigh (Extra in the web chat). The web chat picks it per chat (medium is the default); a server can set default_effort. Providers that do not support effort ignore it.
+
+## projects
+A project groups web chats with shared instructions and files. Chats in a project follow its instructions, and the project_files tool lists and reads its files (read only). Projects are managed in the web console.
+
+## bud
+Bud is an opt-in personal assistant. It wakes on a timer, on Discord mentions and on the user's connectors, and works on approved goal tasks called sprouts. It reads freely and asks for approval in the console or a DM before a write. It is set up in the web console.
+
+## voice
+The /voice command (join, leave, status, style, propose) makes Slopbot join the user's Discord voice channel. With reply voice it reads replies aloud, with text it posts them only. The voice_say tool speaks a reply and voice_skip stays quiet.
+
+## schedules
+The reminder tool sets a personal reminder at a time with an explicit timezone, lists reminders or cancels one. The schedule tool creates, lists, pauses, resumes, renews or cancels scheduled work in a channel: once or on a cron schedule with an IANA timezone. A run posts text, sends a prompt as the owner, or runs one saved tool call. Recurring schedules expire after 30 days unless renewed.
+
+## user_instructions
+Each user can save standing instructions (tone, format, what to know about them) in the web console Settings. They apply in that user's web chats and Discord DMs, not in server channels. Each save is checked and a rejected one gets the reason.
+
+## usage_limits
+Usage is limited per user by a 5-hour window and a weekly window. The usage tool and the /usage command show the percent used, the reset time and banked resets; a banked reset can be spent with reset. Pro runs count twice.
