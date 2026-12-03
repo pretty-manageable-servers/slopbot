@@ -223,7 +223,7 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
       renderPart={(part) => {
         if (part.type !== "custom") return undefined;
         if (part.kind === STOPPED_KIND) return <StoppedNote />;
-        if (part.kind === DRAFT_KIND) return <DraftNote label={(part.data as { label: string }).label} text={part.text} />;
+        if (part.kind === DRAFT_KIND) return <DraftNote label={(part.data as { label: string }).label} text={part.text ?? ""} />;
         if (part.kind === WAKE_KIND) return <WakeNote {...(part.data as { label: string; text: string })} />;
         return undefined;
       }}
