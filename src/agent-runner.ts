@@ -338,7 +338,7 @@ export class AgentRunner {
       }
       if (nextStep(machine.state).kind === "stream") await step({ type: "StreamFailed" });
       throw error;
-    } finally { this.active.delete(key); }
+    } finally { this.active.delete(key); this.services.usage?.takeAutoResets(attribution(message)); }
   }
 
   private async runActive(initial: Message, machine: HarnessMachine, step: (event: HarnessEvent) => Promise<void>, signal: AbortSignal, taskKey?: string, partial?: string): Promise<Reply> {

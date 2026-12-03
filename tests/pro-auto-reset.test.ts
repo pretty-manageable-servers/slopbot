@@ -94,3 +94,16 @@ test("a window that is not over spends nothing, and a week reset covers the 5h w
   assert.deepEqual(await usage.overLimitAfterAutoReset(who), { over: false, used: ["week"] });
   assert.equal(await banked(limiter, "5h"), 1);
 });
+
+test("a Pro run that fails after an auto-reset leaves no tally behind", async t => {
+  const { store, limiter, usage } = world(t, { fiveHour: LIMIT, week: 0 });
+  await store.grantResets("global", "a", "5h", 1);
+  const llm = new ScriptLLM((_prompt, call) => { if (call === 0) return [toolCall]; throw new Error("model down"); });
+  const app = new Application(store, llm, base, undefined, {
+    usage,
+    tools: { schemas: () => [], catalog: () => "", execute: async () => { await limiter.record("a", LIMIT, Date.now()); return "ok"; } },
+  } as never);
+  await assert.rejects(app.handle(message(true)));
+  assert.equal(await banked(limiter, "5h"), 0);
+  assert.deepEqual(usage.takeAutoResets(attribution(message(true))), []);
+});
