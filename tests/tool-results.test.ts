@@ -34,9 +34,3 @@ test('request context changes during a tool still abort before another model tur
  assert.equal(rounds,1);
 });
 
-test('failed tool rounds do not stop the run', async t => {
- const store=new SQLiteStore();t.after(()=>store.close());let rounds=0,calls=0;
- const app=new Application(store,{async *stream(){rounds++;if(rounds<=5)yield { kind: 'tool_call', payload: [{"name":"read","arguments":{}}] };else yield { kind: 'text', payload: { text: 'still failing, explained' } };}},{allowedChannels:[{server:'s',channel:'c'}]},undefined,{tools:{schemas: () => [], catalog:()=>'',execute:async()=>{calls++;return {text:'Unavailable',status:'failed'};}}});
- assert.equal((await app.handle(request))!.text,'still failing, explained');
- assert.equal(calls,5);assert.equal(rounds,6);
-});

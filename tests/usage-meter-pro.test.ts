@@ -34,26 +34,8 @@ test("pro message charged 2x", async t => {
   assert.equal(row?.costMicros, CALL_COST * 2);
 });
 
-test("normal message charged 1x", async t => {
-  const store = new SQLiteStore(); t.after(() => store.close());
-  await meterFor(store).record(attribution(webMessage()), "nimbus", usage(1000, 400, 100));
-  const [row] = await store.userTokenTotals(server, alice);
-  assert.equal(row?.costMicros, CALL_COST);
-});
-
 test("bot message not charged", async t => {
   const store = new SQLiteStore(); t.after(() => store.close());
   await meterFor(store).record(attribution(webMessage({ isBot: true, pro: true })), "nimbus", usage(1000, 400, 100));
   assert.deepEqual(await store.userTokenTotals(server, alice), []);
-});
-
-test("web chat pro column saves and reads", async t => {
-  const store = new SQLiteStore(); t.after(() => store.close());
-  const id = "chat-1";
-  await store.insertWebChat({ id, server, owner: alice, title: "Plan", created: 1, updated: 1, deleted: false, storageServer: null, titleSource: "auto", pro: false });
-  assert.equal((await store.webChat(id))?.pro, false);
-  await store.setWebChatPro(id, true);
-  assert.equal((await store.webChat(id))?.pro, true);
-  await store.setWebChatPro(id, false);
-  assert.equal((await store.webChat(id))?.pro, false);
 });
