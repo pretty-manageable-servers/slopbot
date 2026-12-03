@@ -26,6 +26,7 @@ import { surfaceOf } from "./engine/api.js";
 import { INCOGNITO_PREFIX, isIncognitoChannel } from "./personal.js";
 import { PRIVATE_CHANNEL_PREFIX } from "./private-chat.js";
 import { type ProfileStore } from "./profiles.js";
+import type { ProServices } from "./pro/types.js";
 import { displayToolResult, toolResult, toolFailed, parseToolCalls, nativeToolInstructions, ToolError, stableOperationId, type ToolExecutor, type ToolCall } from "./tools.js";
 
 /** The newest channel messages a run compares with its start to note changes during the run. */
@@ -92,7 +93,7 @@ export class AgentRunner {
   private readonly renderer: ReplyRenderer;
 
   constructor(private readonly store: Store, private readonly llm: LLM, private readonly policy: Policy,
-    recall?: Recall, private readonly services: { profiles?: ProfileStore; tools?: ToolExecutor; counter?: TokenCounter; harness?: HarnessJournal; presentation?: PresentationPolicy; sandboxPrompt?: string; onToolActivity?: ToolActivityObserver; usage?: UsageMeter; images?: import('./model-images.js').ImageSource; instructions?: import('./user-instructions.js').UserInstructionsStore; projects?: Pick<ProjectStore, "project" | "projectFiles"> } = {}) {
+    recall?: Recall, private readonly services: { pro?: ProServices; profiles?: ProfileStore; tools?: ToolExecutor; counter?: TokenCounter; harness?: HarnessJournal; presentation?: PresentationPolicy; sandboxPrompt?: string; onToolActivity?: ToolActivityObserver; usage?: UsageMeter; images?: import('./model-images.js').ImageSource; instructions?: import('./user-instructions.js').UserInstructionsStore; projects?: Pick<ProjectStore, "project" | "projectFiles"> } = {}) {
     if (policy.maxToolRounds !== undefined && (!Number.isSafeInteger(policy.maxToolRounds) || policy.maxToolRounds < 1 || policy.maxToolRounds > 1000)) throw new Error("maxToolRounds must be an integer from 1 to 1000");
     this.recentMessages = policy.recentMessages ?? 12;
     this.allowedChannels = new Set(policy.allowedChannels.map(scope => JSON.stringify([scope.server, scope.channel])));
@@ -529,6 +530,7 @@ export class AgentRunner {
         }
         if (signal.aborted) throw new HarnessInterrupted("Request interrupted before completion");
         if (nextStep(machine.state).kind === "stream") await step({ type: "StreamCompleted" });
+        if (message.pro && fromModel && this.services.pro) text = await this.services.pro.finish({ message, prompt, leadText: text, runId, signal });
         await this.store.complete(runId, taskKey, [...inputs, ...trace], text);
         // The stored run result keeps the model text. Only the reply shown to users gets the links.
         const rendered = await this.renderer.render(message.server, text, quoteAnswer !== undefined);

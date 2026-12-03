@@ -31,6 +31,7 @@ export interface ChatStore extends TranscriptStore, ShareStore {
   webChatsInProject(owner: string, project: string): Promise<WebChatRow[]>;
   renameWebChat(id: string, title: string, updated: number): Promise<void>;
   setWebChatEffort(id: string, effort: Effort | null): Promise<void>;
+  setWebChatPro(id: string, pro: boolean): Promise<void>;
   setChatProject(id: string, project: string | null, at: number): Promise<void>;
   touchWebChat(id: string, updated: number): Promise<void>;
   deleteWebChat(id: string, server: string, channel: string, at: number): Promise<void>;

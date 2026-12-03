@@ -14,6 +14,7 @@ export function parseEffort(value: unknown): Effort | undefined {
 
 export interface Message {
   readonly effort?: Effort;
+  readonly pro?: boolean;
   readonly attachments?: readonly Attachment[];
   readonly id: string;
   readonly server: string;
@@ -72,12 +73,15 @@ export interface Prompt {
   readonly inputs: readonly PromptItem[];
   readonly maxOutputTokens?: number;
   readonly effort?: Effort;
-  readonly purpose?: "reply" | "checkpoint" | "inspection";
+  readonly purpose?: "reply" | "checkpoint" | "inspection" | "helper" | "draft" | "judge" | "wrap_up";
   readonly tools?: readonly ModelTool[];
 }
 
+export type ProPhase = "working" | "drafting" | "judging" | "wrapping_up";
+
 export type ModelEvent =
   | { readonly kind: "text"; readonly payload: { readonly text: string } }
+  | { readonly kind: "pro_status"; readonly payload: { readonly phase: ProPhase; readonly helpersRunning: number; readonly drafts: number } }
   /** Part of a native tool call's arguments while they stream. Only for the live web view; it is not journaled. */
   | { readonly kind: "tool_input"; readonly payload: { readonly index: number; readonly name: string; readonly text: string; readonly id?: string } }
   | { readonly kind: "reasoning" | "opaque" | "usage" | "tool_call"; readonly payload: Json };
@@ -125,11 +129,13 @@ export function parseMessage(input: unknown): Message {
   if (value.authorIdentity !== undefined && (!value.authorIdentity || typeof value.authorIdentity !== "object" || Array.isArray(value.authorIdentity) || Object.values(value.authorIdentity).some(item => typeof item !== "string"))) throw new TypeError("Invalid Discord identity");
   if (value.attachments !== undefined && (!Array.isArray(value.attachments) || value.attachments.some(item => !item || typeof item.name !== "string" || typeof item.url !== "string" || (item.contentType !== undefined && typeof item.contentType !== "string") || (item.preview !== undefined && typeof item.preview !== "boolean") || (item.size !== undefined && (!Number.isSafeInteger(item.size) || item.size < 0))))) throw new TypeError("Invalid attachments");
   if (value.effort !== undefined && parseEffort(value.effort) === undefined) throw new TypeError("Invalid effort");
+  if (value.pro !== undefined && typeof value.pro !== "boolean") throw new TypeError("Invalid pro");
   if (value.project !== undefined && (typeof value.project !== "string" || !/^[0-9a-f]{32}$/.test(value.project))) throw new TypeError("Invalid project");
   if (value.modelImages !== undefined && (!Array.isArray(value.modelImages) || value.modelImages.some(item => !item || typeof item.url !== "string" || typeof item.label !== "string"))) throw new TypeError("Invalid model images");
   return {
     ...(value.modelImages ? { modelImages: value.modelImages as { url: string; label: string }[] } : {}),
     ...(value.effort ? { effort: value.effort as Effort } : {}),
+    ...(value.pro !== undefined ? { pro: value.pro as boolean } : {}),
     ...(value.project !== undefined ? { project: value.project as string } : {}),
     ...(value.attachments ? { attachments: value.attachments as Attachment[] } : {}),
     ...(value.authorIdentity ? { authorIdentity: value.authorIdentity as Record<string,string> } : {}),
