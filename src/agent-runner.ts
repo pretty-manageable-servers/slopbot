@@ -20,7 +20,7 @@ import { fallbackCallId, publishModelEvent } from "./run-events.js";
 import { instructionsApply, instructionsBlock, type UserInstructionsStore } from "./user-instructions.js";
 import { projectBlock, type ProjectStore } from "./projects.js";
 import type { Recall } from "./memory.js";
-import { attribution, streamMetered, type UsageMeter } from "./usage-meter.js";
+import { attribution, autoResetNote, streamMetered, type UsageMeter } from "./usage-meter.js";
 import { GLOBAL_SETTINGS_SCOPE } from "./usage-cost.js";
 import { ByteTokenCounter, CalibratedTokenCounter, DEFAULT_BYTES_PER_TOKEN, DEFAULT_CONTEXT_TOKENS, DEFAULT_OUTPUT_TOKENS, type TokenCounter } from "./context.js";
 import { surfaceOf } from "./engine/api.js";
@@ -338,7 +338,7 @@ export class AgentRunner {
       }
       if (nextStep(machine.state).kind === "stream") await step({ type: "StreamFailed" });
       throw error;
-    } finally { this.active.delete(key); }
+    } finally { this.active.delete(key); this.services.usage?.takeAutoResets(attribution(message)); }
   }
 
   private async runActive(initial: Message, machine: HarnessMachine, step: (event: HarnessEvent) => Promise<void>, signal: AbortSignal, taskKey?: string, partial?: string): Promise<Reply> {
@@ -578,7 +578,7 @@ export class AgentRunner {
       const overGrace = (await this.services.usage?.overGrace(attribution(message))) === true;
       const toolsStopped = overGrace;
       // A Pro run that is out of time, usage or context stops its tools and writes one last answer.
-      const wrapNow = message.pro === true && (compactFailed || (await this.services.usage?.overLimit(attribution(message))) === true || Date.now() >= deadline);
+      const wrapNow = message.pro === true && (compactFailed || ((round > 0 ? (await this.services.usage?.overLimitAfterAutoReset(attribution(message)))?.over : await this.services.usage?.overLimit(attribution(message))) === true) || Date.now() >= deadline);
       let wrapped = false;
       const wrapUp = async (id: string): Promise<string> => {
         wrapped = true;
@@ -622,7 +622,7 @@ export class AgentRunner {
         if (!this.accepts(message)) throw contextChangedError(message, await this.store.lastContextChange?.(message.server, message.channel), { expectedVersion: sourceVersion, actualVersion: await this.store.contextVersion(message.server, message.channel) });
         let calls = fixedAnswer === undefined && !wrapped ? generatedCalls ?? (fixedText !== undefined ? parseToolCalls(text) : undefined) : undefined;
         if (calls && !this.services.tools) throw new ToolError("Tool request cannot execute: tools are unavailable");
-        if (calls && message.pro && ((await this.services.usage?.overLimit(attribution(message))) === true || Date.now() >= deadline)) {
+        if (calls && message.pro && ((await this.services.usage?.overLimitAfterAutoReset(attribution(message)))?.over === true || Date.now() >= deadline)) {
           // The limit was reached during this model call. Its tool request is dropped and the wrap-up writes the answer.
           await this.store.finishToolRun(runId, text);
           runId = randomUUID();
@@ -650,7 +650,10 @@ export class AgentRunner {
         const rendered = await this.renderer.render(message.server, text, quoteAnswer !== undefined);
         const sourcePlace = { server: message.server, channel: seed.channel ?? message.channel };
         // Only model text is linked. Code and tool text (quotes, source links, task notices) is shown as it is.
-        const shown = fromModel ? linkRefs(rendered, refs, { server: message.server, channel: message.channel }, knownUsers, sourcePlace) : rendered;
+        const linked = fromModel ? linkRefs(rendered, refs, { server: message.server, channel: message.channel }, knownUsers, sourcePlace) : rendered;
+        // A Pro run that spent banked resets says so on its last line.
+        const resetNote = autoResetNote(this.services.usage?.takeAutoResets(attribution(message)) ?? []);
+        const shown = resetNote ? `${linked}\n\n${resetNote}` : linked;
         return { runId, text: shown, contextVersion: sourceVersion, toolActivity: activity, ...(ui ? {ui} : {}) };
       } catch (error) {
         const unfinished = activity.filter(item => item.status === 'running');
