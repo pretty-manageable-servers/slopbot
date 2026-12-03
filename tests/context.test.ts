@@ -21,7 +21,7 @@ test("long task contexts checkpoint within budget and retain original history an
     yield { kind: "reasoning", payload: { delta: "keep the full reasoning" } };
     yield { kind: "text", payload: { text: prompt.purpose === "checkpoint" ? '{"goal":"shared task","constraints":[{"author_id":"alice","text":"constraint 1","source_ids":["1"]}],"disagreements":[],"progress":["ongoing"],"decisions":[],"artifacts":[],"pending_actions":[]}' : "answer " + "b".repeat(120) } };
   } };
-  const app = new Application(store, llm, { allowedChannels: [{ server: "s", channel: "t" }], maxInputChars: 3040, instructions: LEAN, maxOutputTokens: 700, checkpointTokens: 700 });
+  const app = new Application(store, llm, { allowedChannels: [{ server: "s", channel: "t" }], maxInputChars: 3040, instructions: LEAN, maxOutputTokens: 700 });
   for (let i = 1; i <= 6; i++) await app.handle(message(String(i)));
   assert.ok(prompts.some(prompt => prompt.purpose === "checkpoint"));
   assert.ok((await store.taskContext(key)).checkpoint);

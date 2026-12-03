@@ -8,7 +8,7 @@ import type { Message, ModelEvent, Prompt } from "../src/domain.js";
 import type { LLM } from "../src/ports.js";
 import type { ToolCall } from "../src/tools.js";
 import type { UsageMeter } from "../src/usage-meter.js";
-import { PRO_MAX_PARALLEL_HELPERS, PRO_TIME_LIMIT_MS, PRO_WRAP_UP_OUTPUT_TOKENS } from "../src/generation-policy.js";
+import { PRO_MAX_PARALLEL_HELPERS, PRO_TIME_LIMIT_MS } from "../src/generation-policy.js";
 
 const base: Policy = { allowedChannels: [{ server: "s", channel: "c" }] };
 const message = (pro: boolean, id = "m"): Message => ({ server: "s", channel: "c", author: "a", id, text: "do the work", addressed: true, ...(pro ? { pro: true } : {}) });
@@ -37,7 +37,9 @@ function setup(t: { after(fn: () => void): void }, llm: LLM, options: { policy?:
   } as never);
   return { store, app, executed };
 }
-const grace = (flag: () => boolean): UsageMeter => ({ overGrace: async () => flag(), record: async () => undefined }) as unknown as UsageMeter;
+/** The usage meter at two levels: `limit` is 100% of the limit, `pastGrace` is limit plus grace. */
+const levels = (limit: () => boolean, pastGrace: () => boolean = () => false): UsageMeter => ({ overLimit: async () => limit() || pastGrace(), overGrace: async () => pastGrace(), record: async () => undefined }) as unknown as UsageMeter;
+const grace = (flag: () => boolean): UsageMeter => levels(flag, flag);
 
 test("pro run passes 64 rounds", async t => {
   const llm = new ScriptLLM((_p, call) => call < 70 ? [toolCalls(["read"], call)] : text("done"));
@@ -63,7 +65,6 @@ test("pro deadline wraps up with no tools", async t => {
   assert.equal(executed.length, 1);
   const [wrap] = wrapUpPrompts(llm);
   assert.equal(wrap!.tools, undefined);
-  assert.equal(wrap!.maxOutputTokens, PRO_WRAP_UP_OUTPUT_TOKENS);
   assert.match(JSON.stringify(wrap!.inputs), /time or usage limit for this Pro run is reached/);
 });
 
@@ -72,7 +73,7 @@ test("wrap-up skips pro finish", async t => {
   const pro = { finish: async () => { finished++; return "judged"; } };
   const llm = new ScriptLLM((prompt, call) => prompt.purpose === "wrap_up" ? text("wrapped answer") : call === 0 ? [toolCalls(["read"], call)] : text("lead answer"));
   let over = false;
-  const { app } = setup(t, llm, { usage: grace(() => over), pro, execute: async () => { over = true; return "ok"; } });
+  const { app } = setup(t, llm, { usage: levels(() => over), pro, execute: async () => { over = true; return "ok"; } });
   assert.equal((await app.handle(message(true)))?.text, "wrapped answer");
   assert.equal(finished, 0);
   // A Pro run that ends by itself still goes through finish.
@@ -82,16 +83,38 @@ test("wrap-up skips pro finish", async t => {
   assert.equal(finished, 1);
 });
 
-test("pro over grace wraps up", async t => {
+test("pro wraps up at the limit, not at grace", async t => {
   let over = false;
   const llm = new ScriptLLM((prompt, call) => prompt.purpose === "wrap_up" ? text("wrapped answer") : [toolCalls(["read"], call)]);
-  const { app, executed } = setup(t, llm, { usage: grace(() => over), execute: async () => { over = true; return "ok"; } });
+  const { app, executed } = setup(t, llm, { usage: levels(() => over), execute: async () => { over = true; return "ok"; } });
   assert.equal((await app.handle(message(true)))?.text, "wrapped answer");
   assert.equal(executed.length, 1);
   assert.equal(wrapUpPrompts(llm).length, 1);
 });
 
-test("non-pro over grace keeps fixed text", async t => {
+test("pro wrap-up has no output token cap", async t => {
+  let over = false;
+  const llm = new ScriptLLM((prompt, call) => prompt.purpose === "wrap_up" ? text("wrapped answer") : [toolCalls(["read"], call)]);
+  const { app } = setup(t, llm, { usage: levels(() => over), execute: async () => { over = true; return "ok"; } });
+  await app.handle(message(true));
+  const [wrap] = wrapUpPrompts(llm);
+  assert.equal(wrap!.maxOutputTokens, undefined);
+  assert.equal(wrap!.tools, undefined);
+  // The ordinary calls keep their cap.
+  assert.ok(llm.prompts.find(prompt => prompt.purpose === "reply")!.maxOutputTokens! > 0);
+});
+
+test("pro over grace ends with fixed text and no model call", async t => {
+  let over = false;
+  const llm = new ScriptLLM((_p, call) => [toolCalls(["read"], call)]);
+  const { app, executed } = setup(t, llm, { usage: levels(() => over, () => over), execute: async () => { over = true; return "ok"; } });
+  assert.equal((await app.handle(message(true)))?.text, "Usage limit reached during this request. No further tool calls were run.");
+  assert.equal(executed.length, 1);
+  assert.equal(wrapUpPrompts(llm).length, 0);
+  assert.equal(llm.prompts.length, 1);
+});
+
+test("non-pro keeps fixed text at grace", async t => {
   let over = false;
   const llm = new ScriptLLM((_p, call) => [toolCalls(["read"], call)]);
   const { app } = setup(t, llm, { usage: grace(() => over), execute: async () => { over = true; return "ok"; } });
@@ -100,7 +123,7 @@ test("non-pro over grace keeps fixed text", async t => {
 });
 
 // A small context so that a few tool results fill it. Each result is a few hundred characters.
-const small: Partial<Policy> = { maxContextTokens: 9000, maxOutputTokens: 500, checkpointTokens: 600 };
+const small: Partial<Policy> = { maxContextTokens: 9000, maxOutputTokens: 500 };
 const checkpoint = JSON.stringify({ goal: "g", constraints: [], decisions: [], disagreements: [], progress: ["p"], artifacts: [], pending_actions: [] });
 
 test("pro run compacts many times and continues", async t => {

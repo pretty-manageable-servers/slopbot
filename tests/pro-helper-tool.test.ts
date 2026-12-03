@@ -26,12 +26,12 @@ function scripted(...steps: (ModelEvent[] | ((prompt: Prompt) => ModelEvent[]))[
 const read = (name: string, execute: ToolDefinition["execute"], extra: Partial<ToolDefinition> = {}): ToolDefinition =>
   ({ name, description: "Reads.", fields: {}, access: "member", effect: "read", retrySafe: true, execute, ...extra });
 
-function setup(t: { after(fn: () => void): void }, llm: LLM, tools: ToolDefinition[] = []) {
+function setup(t: { after(fn: () => void): void }, llm: LLM, tools: ToolDefinition[] = [], fiveHourCostMicros = 0) {
   const store = new SQLiteStore(); t.after(() => store.close());
   const registry = new ToolRegistry(store, async () => true);
   for (const tool of tools) registry.register(tool);
   registry.register(runToolsCodeTool(registry));
-  const usage = new UsageMeter(new UserLimiter(store, { fiveHourCostMicros: 0, weekCostMicros: 0, gracePercent: 10 }), () => ({ nimbus: { input: 2000000, cached_input: 500000, output: 4000000 } }), DEFAULT_FALLBACK_PRICE, store);
+  const usage = new UsageMeter(new UserLimiter(store, { fiveHourCostMicros, weekCostMicros: 0, gracePercent: 10 }), () => ({ nimbus: { input: 2000000, cached_input: 500000, output: 4000000 } }), DEFAULT_FALLBACK_PRICE, store);
   registry.register(helperTool(registry, { llm, usage, inputLimit: 100_000 }));
   return { store, registry };
 }
@@ -93,6 +93,15 @@ test("helper charged at pro rate", async t => {
   // 1000 * 2 + 100 * 4 = 2400 micros, doubled by the Pro rate.
   const [row] = await store.userTokenTotals("s", "alice");
   assert.equal(row?.costMicros, 4800);
+});
+
+test("helper stops at the limit", async t => {
+  // One model call costs more than 1 micro-dollar, so the limit is reached after round one, well inside the grace.
+  const llm = scripted([call("peek", {}), usage], [text("never"), usage]);
+  const { registry } = setup(t, llm, [read("peek", async () => "partial data", { surface: "top" })], 1);
+  const result = await run(registry);
+  assert.equal(llm.prompts.length, 1);
+  assert.match(result.text, /^\[unfinished: usage limit reached\]/);
 });
 
 test("helper stops on abort", async t => {
