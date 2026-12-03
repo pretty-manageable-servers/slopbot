@@ -15,19 +15,19 @@ function setup() {
     async link(key, _name, seconds) { return `https://s3.pmservers.org/bucket/${key}?expires=${seconds}`; },
   };
   const storage = new UserFileStorage(store, provider), registry = new ToolRegistry(store, async () => true);
-  let inspections = 0, sends = 0, allowed = true, downloads = 0, invocation = 0;
+  let lastInspect: { key: string; path: string; fromChar: number | undefined } | undefined, inspections = 0, sends = 0, allowed = true, downloads = 0, invocation = 0;
   const source = { ...message, id: 'attachment', attachments: [{ name: 'image.bin', url: 'https://cdn.discordapp.com/attachment', contentType: 'application/octet-stream' }] };
   const binary = new Uint8Array([0, 255, 128, 10]);
   const services = {
     storage, authorize: async () => { if (!allowed) throw new ToolError('Channel disabled'); },
     resolveAttachment: async () => source,
     fetcher: { fetch: async () => { downloads++; return binary; } },
-    inspect: async (_context: unknown, _file: unknown, bytes: Uint8Array, question: string) => { inspections++; assert.deepEqual(bytes, binary); return `Inspected: ${question}`; },
+    inspect: async (_context: unknown, file: { key: string; path: string }, bytes: Uint8Array, question: string, fromChar?: number) => { inspections++; lastInspect = { key: file.key, path: file.path, fromChar }; assert.deepEqual(bytes, binary); return `Inspected: ${question}`; },
     send: async (context: ToolContext, _file: unknown, bytes: Uint8Array) => { sends++; assert.equal(context.message.author, bob); assert.deepEqual(bytes, binary); },
   };
   registry.register(objectStorageTool(services));
   const call = (args: ToolArgs, user = alice, server = 's', op = `op-${++invocation}`) => registry.invokeResult({ ...message, author: user, server }, 'file_store', args, op, 'agent');
-  return { store, objects, provider, storage, registry, services, source, binary, call, counts: () => ({ inspections, sends, downloads }), disable: () => { allowed = false; } };
+  return { store, objects, provider, storage, registry, services, source, binary, call, counts: () => ({ inspections, sends, downloads }), lastInspect: () => lastInspect, disable: () => { allowed = false; } };
 }
 
 test('files persist in isolated user directories and writes cannot impersonate owners, even admins', async t => {
@@ -167,4 +167,16 @@ test('sandbox outputs can be saved persistently and copied back into a sandbox w
   await registry.invokeResult(message, 'file_store', { action: 'to_sandbox', path: 'outputs/generated.bin', sandbox_path: '/tmp/loaded.bin' }, 'to-sandbox', 'agent');
   assert.equal(written.length, 1); assert.equal(written[0]!.path, '/tmp/loaded.bin'); assert.deepEqual(written[0]!.bytes, f.binary);
   assert.deepEqual((await f.storage.read('s', alice, alice, 'outputs/generated.bin')).bytes, f.binary);
+});
+
+test('read inspects a message attachment by message_id and attachment without a path or stored copy', async () => {
+  const f = setup();
+  for (const args of [{ action: 'read', message_id: 'attachment', attachment: 0, question: 'Summarize', from_char: 60000 }, { action: 'read', question: 'Summarize', from_char: 60000 }]) {
+    const result = await f.call(args);
+    assert.match(result.text, /Inspected: Summarize/);
+    assert.deepEqual(f.lastInspect(), { key: '', path: 'image.bin', fromChar: 60000 });
+  }
+  assert.equal(f.objects.size, 0);
+  await assert.rejects(f.call({ action: 'read', message_id: 'attachment', attachment: 3 }), /No attachment found/);
+  await assert.rejects(f.call({ action: 'read', path: 'a/../b' }), /relative storage path/);
 });

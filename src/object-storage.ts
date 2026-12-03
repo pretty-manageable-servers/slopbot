@@ -131,7 +131,8 @@ export interface StorageServices {
   authorize(message: Message): Promise<void>;
   resolveAttachment(message: Message, id: string | undefined): Promise<Message>;
   fetcher?: FileFetcher;
-  inspect(context: ToolContext, file: StoredFile, bytes: Uint8Array, question: string): Promise<string>;
+  /** fromChar continues a long document after a [Truncated] notice. A file without a key is a message attachment, not a stored file. */
+  inspect(context: ToolContext, file: StoredFile, bytes: Uint8Array, question: string, fromChar?: number): Promise<string>;
   send(context: ToolContext, file: StoredFile, bytes: Uint8Array): Promise<void>;
   /** Needed by save_sandbox: reads a file of the task sandbox. */
   sandbox?: { read(context: ToolContext, path: string): Promise<Uint8Array> };
@@ -141,6 +142,8 @@ export interface StorageServices {
   /** The probed profile. Its home is where relative to_sandbox paths start. */
   profile?: SandboxProfile;
 }
+/** read without a path inspects a message attachment (the current or replied-to one, or message_id + attachment) without storing it. */
+const readsAttachment = (args: Record<string, unknown>) => args.action === 'read' && args.path === undefined;
 const readActions = ['list', 'info', 'read', 'link'];
 /** The file store as two tools: file_store reads (a direct tool) and file_store_write changes files (called from run_tools_code). Both share one implementation. */
 export function objectStorageTools(services: StorageServices): ToolDefinition[] {
@@ -169,13 +172,14 @@ export function objectStorageTool(services: StorageServices): ToolDefinition {
       prefix: { type: 'string', max: 300, description: 'List only paths starting with this prefix' },
       limit: { type: 'integer', min: 1, max: 100, description: 'List page size, default 25' },
       offset: { type: 'integer', min: 0, max: 100000, description: 'List pagination offset, default 0' },
-      message_id: { type: 'string', description: 'Discord attachment message ID; omit for current/reply attachment' },
+      message_id: { type: 'string', description: 'Message ID of a message with an attachment; omit for the current/reply attachment. With action read and no path, reads that attachment directly without storing it.' },
       attachment: { type: 'integer', min: 0, max: 19, description: 'Attachment index, default 0' },
       text: { type: 'string', max: 64000, description: 'UTF-8 content for write' },
       content_type: { type: 'string', max: 100, description: 'MIME type for writes/sandbox saves, default text/plain or application/octet-stream' },
       sandbox_path: { type: 'string', max: 1024, description: 'Absolute sandbox path for save_sandbox or to_sandbox' },
       destination: { type: 'string', max: 300, description: 'New path in destination_scope for copy' },
       overwrite: { type: 'boolean', description: 'Explicitly replace your existing path; personal replacement becomes private; server replacement is shared' },
+      from_char: { type: 'integer', min: 0, max: 10000000, description: 'read: start of the document text window. A [Truncated] notice in a read result gives the value to continue with.' },
       question: { type: 'string', max: 2000, description: 'Question for inspecting a stored file; images and documents are supported' },
       seconds: { type: 'integer', min: 60, max: 604800, description: 'Download link lifetime, default 3600 seconds, maximum seven days' },
     },
@@ -185,7 +189,7 @@ export function objectStorageTool(services: StorageServices): ToolDefinition {
       return scope === 'user' ? `file-store:user:${message.author}` : scope === 'server' ? `file-store:server:${message.server}` : `file-store:${message.server}:${message.author}`;
     },
     validate(args) {
-      if (args.action !== 'list') storagePath(args.path);
+      if (args.action !== 'list' && !readsAttachment(args)) storagePath(args.path);
       if (args.owner !== undefined && (typeof args.owner !== 'string' || !/^\d{17,20}$/.test(args.owner))) throw new ToolError('owner must be a Discord user ID.');
       if (['save_attachment', 'write', 'save_sandbox', 'publish', 'unpublish', 'delete'].includes(String(args.action)) && args.owner !== undefined) throw new ToolError('Omit owner when changing files. Writes always use the requester directory.');
       if (args.storage_scope === 'server' && args.owner !== undefined) throw new ToolError('Server scope uses this server directory. Omit owner.');
@@ -200,7 +204,7 @@ export function objectStorageTool(services: StorageServices): ToolDefinition {
       await services.authorize(context.message);
       // Send posts a Discord DM, so a private chat cannot use it. The other actions stay available.
       if (args.action === 'send' && !surfaceHas(context.message, 'discord_actions')) throw new ToolError(discordOnlyMessage);
-      if (['info', 'read', 'link', 'send', 'copy', 'to_sandbox'].includes(String(args.action))) await services.storage.entry(context.message.server, context.message.author, String(args.owner ?? context.message.author), String(args.path), false, (args.storage_scope ?? 'user_server') as StorageScope, context.isAdmin);
+      if (['info', 'read', 'link', 'send', 'copy', 'to_sandbox'].includes(String(args.action)) && !readsAttachment(args)) await services.storage.entry(context.message.server, context.message.author, String(args.owner ?? context.message.author), String(args.path), false, (args.storage_scope ?? 'user_server') as StorageScope, context.isAdmin);
     },
     async execute(context, args) {
       const { server, author } = context.message, owner = String(args.owner ?? author), path = String(args.path), scope = (args.storage_scope ?? 'user_server') as StorageScope;
@@ -224,10 +228,19 @@ export function objectStorageTool(services: StorageServices): ToolDefinition {
         return `${path} is private again. Existing download links can still work until they expire.`;
       }
       if (args.action === 'delete') { await services.storage.remove(server, author, path, scope, context.isAdmin); return `Deleted ${path}.`; }
+      if (readsAttachment(args)) {
+        const source = await services.resolveAttachment(context.message, typeof args.message_id === 'string' ? args.message_id : undefined);
+        const attachment = source.attachments?.[Number(args.attachment ?? 0)];
+        if (!attachment) throw new ToolError('No attachment found. Reply to its message or provide message_id.');
+        const bytes = await fetcher.fetch(attachment);
+        await context.assertActive();
+        const file: StoredFile = { owner: source.author, path: attachment.name, key: '', size: bytes.length, contentType: attachment.contentType ?? 'application/octet-stream', public: false, updatedAt: Date.now() };
+        return { text: await services.inspect(context, file, bytes, String(args.question ?? context.message.text), Number(args.from_char ?? 0)), sources: [{ kind: 'message' as const, server: source.server, channel: source.channel, id: source.id }] };
+      }
       if (['read', 'send', 'copy', 'to_sandbox'].includes(String(args.action))) {
         const { file, bytes } = await services.storage.read(server, author, owner, path, scope, context.isAdmin);
         await context.assertActive();
-        if (args.action === 'read') return { text: await services.inspect(context, file, bytes, String(args.question ?? context.message.text)) };
+        if (args.action === 'read') return { text: await services.inspect(context, file, bytes, String(args.question ?? context.message.text), Number(args.from_char ?? 0)) };
         if (args.action === 'send') { await services.send(context, file, bytes); return `Sent ${path} to you by Discord DM.`; }
         if (args.action === 'to_sandbox') {
           const store = services.store, provider = services.provider;

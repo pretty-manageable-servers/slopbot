@@ -82,3 +82,36 @@ test('unknown file types point to file_store to_sandbox', async t => {
   await assert.rejects(inspectFile({ store, llm, decoder: { read: async () => { throw new Error('Unsupported file format. Use text, PDF, DOCX, XLSX, PNG, JPEG, WebP or GIF.'); } } }, context, 'bundle.zip', 'application/zip', new Uint8Array([80, 75]), 'What is inside?'),
     (error: unknown) => error instanceof ToolError && /to_sandbox/.test(error.message));
 });
+/** A text PDF with one paragraph per page; each paragraph is `size` characters of filler after the page label. */
+function pagedPdf(pages: number, size: number, marker: (page: number) => string): Buffer {
+  const objects: string[] = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ')}] /Count ${pages} >>`];
+  for (let i = 0; i < pages; i++) {
+    const lines = [marker(i + 1), ...Array.from({ length: Math.ceil(size / 80) }, () => 'filler '.repeat(11).trim())];
+    const content = `BT /F1 4 Tf 5 780 Td 5 TL ${lines.map(line => `(${line}) Tj T*`).join(' ')} ET`;
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 ${3 + pages * 2} 0 R >> >> /Contents ${4 + i * 2} 0 R >>`, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  }
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  let pdf = '%PDF-1.4\n'; const offsets: number[] = [];
+  objects.forEach((object, index) => { offsets.push(Buffer.byteLength(pdf)); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xref = Buffer.byteLength(pdf);
+  return Buffer.from(`${pdf}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+}
+test('long documents are cut with an explicit notice and the rest is readable with from_char', async () => {
+  const pdf = pagedPdf(23, 3400, page => `MARKER-PAGE-${page}`);
+  const readers = defaultFileReaders();
+  const first = await readers.read('arch.pdf', 'application/pdf', pdf);
+  assert.match(first.text, /MARKER-PAGE-1\b/);
+  assert.doesNotMatch(first.text, /MARKER-PAGE-23\b/);
+  const notice = /\[Truncated: pages 1–(\d+) of 23 shown; characters 0–(\d+) of (\d+) shown\. Read the rest with from_char=(\d+)\.\]\s*$/.exec(first.text);
+  assert.ok(notice, first.text.slice(-200));
+  assert.ok(Number(notice[1]) < 23 && Number(notice[1]) > 11);
+  // Following the notice reaches the last page and says the document ends there.
+  const rest = await readers.read('arch.pdf', 'application/pdf', pdf, Number(notice[4]));
+  assert.match(rest.text, /MARKER-PAGE-23\b/);
+  assert.match(rest.text, /\[End: pages \d+–23 of 23 shown/);
+  assert.doesNotMatch(rest.text, /Read the rest/);
+});
+test('short documents come back without a notice', async () => {
+  const value = await defaultFileReaders().read('a.txt', 'text/plain', strToU8('short'));
+  assert.equal(value.text, 'short');
+});

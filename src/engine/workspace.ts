@@ -244,7 +244,7 @@ export class EngineWorkspace implements Workspace {
       fetcher: chatFiles,
       authorize: message => authorizeFeature(message, message.channel),
       resolveAttachment: (request, id) => resolveAttachment(request, id, true),
-      inspect: (context, file, bytes, question) => inspectFile({ store, llm, usage, assertCurrent: async () => { const current = await storage.entry(context.message.server, context.message.author, file.owner, file.path, false, fileStorageScope(file), context.isAdmin); if (current.file.key !== file.key) throw new ToolError('Stored file changed during inspection. Read its current version.'); } }, context, file.path, file.contentType, bytes, question),
+      inspect: (context, file, bytes, question, fromChar) => inspectFile({ store, llm, usage, ...(file.key ? { assertCurrent: async () => { const current = await storage.entry(context.message.server, context.message.author, file.owner, file.path, false, fileStorageScope(file), context.isAdmin); if (current.file.key !== file.key) throw new ToolError('Stored file changed during inspection. Read its current version.'); } } : {}) }, context, file.path, file.contentType, bytes, question, fromChar),
       send: async (context, file, bytes) => {
         const current = await storage.entry(context.message.server, context.message.author, file.owner, file.path, false, fileStorageScope(file), context.isAdmin);
         if (current.file.key !== file.key) throw new ToolError('Stored file changed before sending. Request its current version.');
