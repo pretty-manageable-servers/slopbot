@@ -142,16 +142,17 @@ export interface StorageServices {
   /** The probed profile. Its home is where relative to_sandbox paths start. */
   profile?: SandboxProfile;
 }
-const isImage = (file: Pick<StoredFile, 'path' | 'contentType'>) => /^image\//i.test(file.contentType) || /\.(png|jpe?g|webp|gif|avif|tiff?)$/i.test(file.path);
+export const isImage = (file: Pick<StoredFile, 'path' | 'contentType'>) => /^image\//i.test(file.contentType) || /\.(png|jpe?g|webp|gif|avif|tiff?)$/i.test(file.path);
 /** How to read a copied document in the sandbox, by type. */
-function readHint(file: Pick<StoredFile, 'path' | 'contentType'>, target: string): string {
+export function readHint(file: Pick<StoredFile, 'path' | 'contentType'>, path: string): string {
+  const target = `'${path.replaceAll("'", "'\\''")}'`;
   const name = file.path.toLowerCase(), type = file.contentType.toLowerCase();
   if (type.includes('pdf') || name.endsWith('.pdf')) return `pdftotext -layout ${target} - | rg ...`;
   if (/\.(docx|odt|epub|rtf)$/.test(name) || type.includes('wordprocessingml') || type.includes('opendocument') || type.includes('epub')) return `pandoc -t plain ${target} | rg ...`;
   return `rg ... ${target} (or cat ${target})`;
 }
 /** read of a document: copies the bytes into the task sandbox for shell tools instead of asking a model. Images are inspected instead. */
-async function readIntoSandbox(services: StorageServices, context: ToolContext, file: StoredFile, bytes: Uint8Array, requested: unknown): Promise<string> {
+export async function readIntoSandbox(services: Pick<StorageServices, 'store' | 'provider' | 'profile'>, context: ToolContext, file: Pick<StoredFile, 'path' | 'contentType'>, bytes: Uint8Array, requested?: unknown): Promise<string> {
   const store = services.store, provider = services.provider;
   if (!store || !provider) throw new ToolError('The sandbox is not available here, so documents cannot be read.');
   const { session, home } = await sandboxSession(store, provider, context.message, context.operationId);

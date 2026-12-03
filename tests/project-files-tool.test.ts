@@ -15,20 +15,21 @@ function file(id: string, name: string, contentType: string, size: number, proje
 
 function fixture(stored: { file: ProjectFile; bytes: Uint8Array }[]) {
   const objects = new Map(stored.map(item => [projectFileKey(item.file.project, item.file.id), item.bytes]));
-  const inspected: { name: string; size: number; question: string }[] = [];
+  const inspected: { name: string; size: number; question: string }[] = [], copied: { name: string; size: number }[] = [];
   const tool = projectFilesTool({
     projects: {
       async project(id) { return id === project.id ? project : undefined; },
       async projectFiles(id) { return stored.map(item => item.file).filter(item => item.project === id).sort((a, b) => a.name.localeCompare(b.name)); },
     },
     storage: { async get(key) { const bytes = objects.get(key); if (!bytes) throw new Error(`missing ${key}`); return bytes; } },
+    async toSandbox(_context, item, bytes) { copied.push({ name: item.name, size: bytes.length }); return `${item.name} copied`; },
     async inspect(_context, item, bytes, question) { inspected.push({ name: item.name, size: bytes.length, question }); return `answer about ${item.name}`; },
   });
   const run = async (args: Record<string, string | number>, from: Message = message) => {
     const context = { message: from, operationId: 'operation', isAdmin: false, source: 'agent', toolName: 'project_files', arguments: args, resource: null, assertActive: async () => undefined } as ToolContext;
     return toolResult(await tool.execute(context, args)).text;
   };
-  return { run, inspected };
+  return { copied, run, inspected };
 }
 
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -55,15 +56,22 @@ test('finds a file by id, by exact name, or by name ignoring case', async () => 
   assert.equal(await run({ action: 'read', file: 'data.CSV' }), 'a,b\n');
 });
 
-test('reads a binary file by calling inspect with its bytes and the question', async () => {
-  const { run, inspected } = fixture([{ file: file('f1', 'scan.pdf', 'application/pdf', 3), bytes: new Uint8Array([1, 2, 3]) }]);
-  assert.equal(await run({ action: 'read', file: 'scan.pdf', question: 'What is the total?' }), 'answer about scan.pdf');
-  assert.deepEqual(inspected, [{ name: 'scan.pdf', size: 3, question: 'What is the total?' }]);
+test('reads an image by calling inspect with its bytes and the question', async () => {
+  const { run, inspected } = fixture([{ file: file('f1', 'scan.png', 'image/png', 3), bytes: new Uint8Array([1, 2, 3]) }]);
+  assert.equal(await run({ action: 'read', file: 'scan.png', question: 'What is the total?' }), 'answer about scan.png');
+  assert.deepEqual(inspected, [{ name: 'scan.png', size: 3, question: 'What is the total?' }]);
 });
 
-test('reading a binary file without a question fails', async () => {
-  const { run, inspected } = fixture([{ file: file('f1', 'scan.pdf', 'application/pdf', 3), bytes: new Uint8Array([1, 2, 3]) }]);
-  await assert.rejects(run({ action: 'read', file: 'scan.pdf' }), ToolError);
+test('reading an image without a question fails', async () => {
+  const { run, inspected } = fixture([{ file: file('f1', 'scan.png', 'image/png', 3), bytes: new Uint8Array([1, 2, 3]) }]);
+  await assert.rejects(run({ action: 'read', file: 'scan.png' }), ToolError);
+  assert.deepEqual(inspected, []);
+});
+
+test('reading a document copies it to the sandbox and asks no model', async () => {
+  const { run, inspected, copied } = fixture([{ file: file('f1', 'scan.pdf', 'application/pdf', 3), bytes: new Uint8Array([1, 2, 3]) }]);
+  assert.equal(await run({ action: 'read', file: 'scan.pdf' }), 'scan.pdf copied');
+  assert.deepEqual(copied, [{ name: 'scan.pdf', size: 3 }]);
   assert.deepEqual(inspected, []);
 });
 

@@ -69,7 +69,7 @@ function fixture() {
 }
 
 function callProjectFiles(f: ReturnType<typeof fixture>, args: Record<string, string>) {
-  const tool = projectFilesTool({ projects: f.projects, storage: f.storage, inspect: async () => '' });
+  const tool = projectFilesTool({ projects: f.projects, storage: f.storage, inspect: async () => '', toSandbox: async () => '' });
   const context = { message, operationId: 'operation', isAdmin: false, source: 'agent', toolName: 'project_files', arguments: args, resource: null, assertActive: async () => undefined } as ToolContext;
   return tool.execute(context, args).then(toolResult);
 }
