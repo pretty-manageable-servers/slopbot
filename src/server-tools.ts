@@ -15,6 +15,7 @@ import type { HistoryImporter } from "./history.js";
 import type { QueueStore } from "./queue.js";
 import { decodeToolResult, ToolError, type ToolContext, type ToolJournal, type ToolField, type ToolRegistry, type ToolDefinition } from "./tools.js";
 import type { Inbox } from "./inbox.js";
+import { helperTool, type HelperDeps } from "./pro/helper-tool.js";
 
 export interface ServerToolStore extends Knowledge, QueueStore, ParticipationHistoryStore, Pick<ToolJournal, 'operation'> {
   taskThreads(server: string): { thread: string; parent: string }[];
@@ -46,6 +47,8 @@ export interface ServerToolServices {
   isTeamEditor(user: string): Promise<boolean>;
   // The inbox tools are registered only when this is set.
   inbox?: Inbox;
+  // helper_run is registered only when this is set (Pro mode).
+  helper?: HelperDeps;
 }
 const channel: ToolField = { type: "channel", description: "Discord channel ID; defaults to the current channel" };
 const choice = (description: string, choices: string[]): ToolField => ({ type: "string", description, choices });
@@ -342,6 +345,7 @@ export function registerServerTools(registry: ToolRegistry, services: ServerTool
       const retried = await store.retryJob(context.message.server, context.message.channel, String(args.id));
       services.wakeWorker(); return retried ? "Request queued for recovery." : "That request is not failed or blocked.";
     } });
+  if (services.helper) add(helperTool(registry, services.helper));
   const inbox = services.inbox;
   if (inbox) {
     add({ name: "inbox_add", surface: "top", description: "Put a summary in another member's inbox, when a member asks to put something in someone's inbox. Runs directly: do not call task_start first. Write a plain summary of at most 1000 characters: who said what and what the target must act on. Use the source message IDs from context.", fields: { target: { type: "string", description: "Discord user ID of the member whose inbox gets the item", required: true }, summary: { type: "string", description: "Plain summary, at most 1000 characters", required: true }, source_ids: { type: "string", description: "Comma-separated Discord message IDs that the summary covers", required: true } }, access: "member", effect: "write", execution: "inline", retrySafe: false,

@@ -6,7 +6,7 @@ import type { RecordStore } from './records.js';
 import type { SandboxProfile } from './sandbox-profile.js';
 import { resolveSandboxPath, sandboxSession } from './sandbox-session.js';
 import type { SandboxProvider } from './sandbox.js';
-import { ConfirmationRequired, ToolError, stableOperationId, surfaceRefusal, toolResult, type ToolArgs, type ToolDefinition, type ToolField, type ToolRegistry, type ToolResult } from './tools.js';
+import { ConfirmationRequired, ToolError, helperMayCall, stableOperationId, surfaceRefusal, toolResult, type ToolArgs, type ToolDefinition, type ToolField, type ToolRegistry, type ToolResult } from './tools.js';
 
 export const RUN_TOOLS_CODE = 'run_tools_code';
 
@@ -60,8 +60,8 @@ function argumentError(tool: ToolDefinition): ToolError {
 }
 
 /** Every tool a program may call: all tools except the top-level ones and run_tools_code. */
-function callableTools(registry: ToolRegistry): ToolDefinition[] {
-  return registry.definitions().filter(tool => tool.name !== RUN_TOOLS_CODE && tool.surface !== 'top' && !tool.commandOnly);
+function callableTools(registry: ToolRegistry, readOnly = false): ToolDefinition[] {
+  return registry.definitions().filter(tool => tool.name !== RUN_TOOLS_CODE && tool.surface !== 'top' && !tool.commandOnly && (!readOnly || helperMayCall(tool)));
 }
 
 /** A field as a short type for the catalog: enums list their values, integers show their range, booleans are bool. */
@@ -140,6 +140,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
       }
     },
     execute: async (context, args) => {
+      const helper = context.invocation?.readOnly === true;
       const message = context.message, parentId = context.operationId, code = String(args.code);
       const sources = new Map<string, NonNullable<ToolResult['sources']>[number]>();
       const artifacts = new Map<string, NonNullable<ToolResult['artifacts']>[number]>();
@@ -153,12 +154,12 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
         const input: ToolArgs = isArgs(raw) ? raw : {};
         if (name === 'builtin:list_tools') {
           const list: Json[] = [];
-          for (const tool of callableTools(registry)) if (await usable(tool)) list.push({ name: tool.name, description: tool.description });
+          for (const tool of callableTools(registry, helper)) if (await usable(tool)) list.push({ name: tool.name, description: tool.description });
           return list;
         }
         if (name === 'builtin:describe_tool') {
           const target = input.name;
-          const tool = typeof target === 'string' ? callableTools(registry).find(item => item.name === target) : undefined;
+          const tool = typeof target === 'string' ? callableTools(registry, helper).find(item => item.name === target) : undefined;
           if (!tool || !await usable(tool)) throw new ToolError(`Unknown or unavailable tool: ${String(target)}`);
           return { name: tool.name, description: tool.description, access: tool.access, effect: tool.effect, fields: tool.fields, inputSchema: tool.inputSchema ?? null, outputSchema: tool.outputSchema ?? null } as unknown as Json;
         }
@@ -183,6 +184,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
         const current = registry.definitions().find(item => item.name === name);
         // Direct tools are sent to the model as function tools, so a program cannot call them.
         if (current?.surface === 'top') throw new ToolError(`${name} is a direct tool. Call it outside run_tools_code.`);
+        if (helper && current && !helperMayCall(current)) throw new ToolError(`${name} is not available to a helper. Helpers are read-only.`);
         const values = normalizeArgs(current, input);
         if (current && !isArgs(values)) throw argumentError(current);
         const { args: clean, notes } = registry.check(name, values);
@@ -210,7 +212,7 @@ export function runToolsCodeTool(registry: ToolRegistry, options: RunToolsCodeOp
             }
           }
           const reused = Boolean(await registry.recordedResult(operationId));
-          const output = toolResult(await registry.invokeResult(message, name, clean, operationId, context.source, context.invocation?.expectedVersion, { signal }));
+          const output = toolResult(await registry.invokeResult(message, name, clean, operationId, context.source, context.invocation?.expectedVersion, { signal, ...(helper ? { readOnly: true } : {}) }));
           if (output.status === 'rejected' || output.status === 'failed') throw new ToolError(output.reason ?? output.text, output.status);
           if (output.handoff) throw new ToolError('Program tool returned a handoff. Use a direct call.');
           // Cards supplement the result text. A completed write must not be rejected for returning one.
