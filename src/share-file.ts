@@ -50,8 +50,9 @@ export function shareFileTool(deps: ShareFileDeps): ToolDefinition {
         try {
           await deps.storage.remove(server, author, parsed.path, mountScope(parsed.mount), isAdmin);
         } catch (error) {
-          // Stored file already gone: the sandbox copy is still cleaned up. Any other failure is the caller's.
-          if (!(error instanceof ToolError) || !await sandboxHas(opened.session, absolute)) throw error;
+          // Stored file already gone: the sandbox copy is still cleaned up. Any other failure (no permission, provider error) is the caller's.
+          const notFound = error instanceof ToolError && /not found/.test(error.message);
+          if (!notFound || !await sandboxHas(opened.session, absolute)) throw error;
         }
         await requestTimings.wait('sandbox rm', () => opened.session.run(`rm -f ${shellQuote(absolute)}`, commandSeconds * 1000));
         return `Deleted ${path}.`;

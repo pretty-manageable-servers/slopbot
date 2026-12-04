@@ -78,6 +78,15 @@ test('delete cleans a sandbox copy whose stored file is already gone, and refuse
   await assert.rejects(run(web, { action: 'delete', path: '~/files/me/old.txt' }), ToolError);
 });
 
+test('delete of a public server file made by another user is refused and leaves the sandbox copy', async () => {
+  const { storage, sandbox, run } = setup();
+  await storage.saveFile({ server: 's', requester: 'u2', isAdmin: false, scope: 'server', path: 'shared.txt', bytes: new TextEncoder().encode('hello'), contentType: 'text/plain' });
+  await storage.share('s', 'u2', 'shared.txt', true, 'server', false);
+  await sandbox.write(`${HOME}/files/server/shared.txt`, 'hello');
+  await assert.rejects(run(discord, { action: 'delete', path: '~/files/server/shared.txt' }), error => error instanceof ToolError && /creator or a server admin/.test(error.message));
+  assert.equal(sandbox.commands.some(command => command.startsWith('rm -f')), false);
+});
+
 test('load copies a stored file in through deps.load with its mount and path', async () => {
   const { loads, run } = setup();
   assert.equal(await run(discord, { action: 'load', path: '~/files/server/shared/a.txt' }), `Copied to ${HOME}/files/server/shared/a.txt.`);
