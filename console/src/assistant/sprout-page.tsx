@@ -16,7 +16,7 @@ export function SproutPage({ id }: { id: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col lg:flex-row">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <ChatPage id={sproutChatId(task.id)} />
+        <ChatPage id={sproutChatId(task.id)} bud="Sprout" />
       </div>
       <aside className="flex max-h-[60dvh] shrink-0 flex-col gap-4 overflow-y-auto border-t border-border p-4 lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l">
         <Link to="/assistant" className="text-ui-sm text-muted">Back to Bud</Link>
