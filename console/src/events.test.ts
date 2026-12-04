@@ -275,3 +275,43 @@ describe("a Pro turn", () => {
     expect(kinds(chatMessages(foldEvents(plain))[0]!.parts)).toEqual(["text:hi"]);
   });
 });
+
+describe("a steer sent while a reply streams", () => {
+  const streaming = () => foldEvents([{ type: "message.upsert", message: request }, { type: "round.start", turn: "m1", run: "r1" }, { type: "text.delta", turn: "m1", run: "r1", text: "Working" }]);
+
+  test("the steer shows at once, before the bot's copy of it arrives", () => {
+    const running = chatMessages(streaming());
+    const steer = pendingSend("stop, tell me concisely", [], running.length);
+    const shown = withPending(running, steer);
+    expect(shown.messages.some((m) => m.parts.some((p) => p.type === "text" && p.text === "stop, tell me concisely"))).toBe(true);
+    expect(shown.done).toBe(false);
+  });
+
+  test("the steer stays in the chat when the bot's copy arrives next to the streaming reply", () => {
+    const running = chatMessages(streaming());
+    const steer = pendingSend("stop", [], running.length);
+    const after = foldEvents([{ type: "message.upsert", message: message({ id: "m3", text: "stop", timestamp: 1500 }) }], streaming());
+    const shown = withPending(chatMessages(after), steer);
+    expect(shown.messages.map((m) => m.id)).toContain("m3");
+    expect(shown.messages.filter((m) => m.parts.some((p) => p.type === "text" && p.text === "stop"))).toHaveLength(1);
+  });
+});
+
+describe("the text of earlier rounds of a reply", () => {
+  test("a reply keeps the text its earlier rounds streamed, before its tool calls", () => {
+    const events: EngineEvent[] = [
+      { type: "turn.start", turn: "m1" },
+      { type: "round.start", turn: "m1", run: "r1" },
+      { type: "text.delta", turn: "m1", run: "r1", text: "The issue is the queue." },
+      { type: "tool.status", turn: "m1", call: "c1", name: "file_store", status: "completed" },
+      { type: "round.start", turn: "m1", run: "r2" },
+      { type: "text.delta", turn: "m1", run: "r2", text: "Collage attached." },
+      { type: "turn.end", turn: "m1", status: "done" },
+      { type: "message.upsert", message: message({ id: "m2", text: "Collage attached.", slopbot: true, runIds: ["r1", "r2"], turn: "m1", timestamp: 2000 }) },
+    ];
+    const messages = chatMessages(foldEvents(events));
+    const texts = messages.flatMap((m) => m.parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text));
+    expect(texts).toContain("The issue is the queue.");
+    expect(texts).toContain("Collage attached.");
+  });
+});
