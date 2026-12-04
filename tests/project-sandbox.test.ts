@@ -28,16 +28,20 @@ function fixture() {
   const failures = new Map<string, Error>();
   const written = new Map<string, Uint8Array>();
   const commands: string[] = [];
+  // Commands and writes in order, so a test can check when the copy is unlocked, removed and locked.
+  const events: string[] = [];
   let opened = false;
   const session: SandboxSession = {
     id: 'workspace',
     async run(command) {
       commands.push(command);
+      events.push(`run:${command}`);
       // The fake sandbox only models the rm -rf of the copy directory, which is what a stale copy needs.
-      if (command.startsWith('rm -rf ')) for (const path of [...written.keys()]) if (path.startsWith(command.slice(7).split(' ')[0] + '/')) written.delete(path);
+      const removed = /rm -rf (\S+)/.exec(command)?.[1];
+      if (removed) for (const path of [...written.keys()]) if (path.startsWith(removed + '/')) written.delete(path);
       return { stdout: '', stderr: '', exitCode: 0 };
     },
-    async write(path, data) { written.set(path, typeof data === 'string' ? new TextEncoder().encode(data) : data); },
+    async write(path, data) { events.push(`write:${path}`); written.set(path, typeof data === 'string' ? new TextEncoder().encode(data) : data); },
     async read(path) { const bytes = written.get(path); if (!bytes) throw new Error(`missing ${path}`); return new TextDecoder().decode(bytes); },
     async readBytes() { return new Uint8Array(); }, async renew() {}, async close() {},
   };
@@ -59,7 +63,7 @@ function fixture() {
   // The engine registers the hook once per store; sandboxSession runs it when a run opens its sandbox.
   onSandboxOpen(store, projectSandboxOpenHook({ projects, storage }));
   return {
-    project, written, objects, failures, projects, storage, commands,
+    project, written, objects, failures, projects, storage, commands, events,
     opened: () => opened,
     open: (from: Message = message) => sandboxSession(store, provider, from, 'run'),
     setFiles(next: ProjectFile[]) { files = next; },
@@ -147,5 +151,17 @@ test('parallel sandbox calls in one run copy the project once', async t => {
   await Promise.all([f.open(), f.open(), f.open()]);
   assert.equal(f.text(`${dir}/notes.md`), 'hello');
   assert.equal(f.text(marker), String(f.project.updated));
-  assert.equal(f.commands.filter(command => command.startsWith('rm -rf ')).length, 1);
+  assert.equal(f.commands.filter(command => command.includes('rm -rf ')).length, 1);
+});
+
+test('the copy is made writable before it is removed, and read-only after the marker is written', async t => {
+  const f = fixture(); t.after(f.close);
+  await f.open();
+  const copy = f.commands.find(command => command.includes(`rm -rf ${dir}`))!;
+  assert.ok(copy.indexOf(`chmod -R u+w ${dir}`) >= 0 && copy.indexOf(`chmod -R u+w ${dir}`) < copy.indexOf('rm -rf'), 'the rm runs after the writable step');
+  const at = (entry: string) => f.events.findIndex(event => event.startsWith(entry));
+  const firstWrite = at('write:'), marked = at(`write:${marker}`), lock = at(`run:chmod -R a-w ${dir}`);
+  assert.ok(firstWrite > at(`run:${copy}`) && at(`run:${copy}`) >= 0, 'files are written after the copy command');
+  assert.ok(lock > marked && marked > firstWrite, 'the lock runs after the files and the marker');
+  assert.equal(f.events.slice(lock + 1).filter(event => event.startsWith('write:')).length, 0);
 });

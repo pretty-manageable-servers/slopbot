@@ -32,7 +32,7 @@ function isMissingObject(error: unknown): boolean {
 
 /**
  * Copies the files of the message's project to <home>/project when the copy is not from the project's current revision.
- * Only the owner's project chats are copied. A file whose object is missing is skipped and the marker is still written.
+ * Only the owner's project chats are copied. The copy is read-only afterwards. A file whose object is missing is skipped and the marker is still written.
  * Any other failure is logged and leaves no marker, so the next run copies again. It never throws.
  */
 export async function syncProjectToSandbox(deps: ProjectSandboxDeps, message: Message, session: SandboxSession, home: string): Promise<void> {
@@ -47,7 +47,8 @@ export async function syncProjectToSandbox(deps: ProjectSandboxDeps, message: Me
     // The revision is read before the files, so a change during the copy leaves an older marker and the next run copies again.
     const files = await deps.projects.projectFiles(project.id);
     const names = uniqueNames(files.map(file => uploadName(file.name)));
-    const made = await requestTimings.wait("sandbox project directory", () => session.run(`rm -rf ${dir} && mkdir -p ${dir}`, SYNC_RUN_SECONDS * 1000));
+    // The copy from the last run is read-only, so make it writable before rm.
+    const made = await requestTimings.wait("sandbox project directory", () => session.run(`chmod -R u+w ${dir} 2>/dev/null; rm -rf ${dir} && mkdir -p ${dir}`, SYNC_RUN_SECONDS * 1000));
     if (made.exitCode !== 0) throw new Error(`mkdir failed: ${made.stderr.trim() || made.exitCode}`);
     for (const [index, file] of files.entries()) {
       let bytes: Uint8Array;
@@ -60,6 +61,8 @@ export async function syncProjectToSandbox(deps: ProjectSandboxDeps, message: Me
       await requestTimings.wait("sandbox project write", () => session.write(`${dir}/${names[index]!}`, bytes));
     }
     await requestTimings.wait("sandbox project write", () => session.write(marker, revision));
+    const locked = await requestTimings.wait("sandbox project directory", () => session.run(`chmod -R a-w ${dir}`, SYNC_RUN_SECONDS * 1000));
+    if (locked.exitCode !== 0) throw new Error(`chmod failed: ${locked.stderr.trim() || locked.exitCode}`);
   } catch (error) {
     logError("project_sandbox_sync_failed", error, context, true);
   }
