@@ -46,9 +46,17 @@ async function connectWithRetry(provider: SandboxProvider, id: string): Promise<
 
 /** Runs each time a run opens its sandbox, after the session is recorded. Its errors are the hook's to handle: sandboxSession does not catch them. */
 export type SandboxOpenHook = (message: Message, session: SandboxSession, home: string) => Promise<void>;
-const openHooks = new WeakMap<RecordStore, SandboxOpenHook>();
-/** Registers the hook for the sandboxes of one store. Every sandboxSession call with that store runs it, so the sandbox tools, run_tools_code and uploads all reach it. */
-export function onSandboxOpen(store: RecordStore, hook: SandboxOpenHook): void { openHooks.set(store, hook); }
+const openHooks = new WeakMap<RecordStore, SandboxOpenHook[]>();
+/** Adds a hook for the sandboxes of one store. Every sandboxSession call with that store runs the hooks in the order they were added, so the sandbox tools, run_tools_code and uploads all reach them. */
+export function onSandboxOpen(store: RecordStore, hook: SandboxOpenHook): void { openHooks.set(store, [...openHooks.get(store) ?? [], hook]); }
+
+/** The live recorded sandbox of this channel or thread, or undefined. Never creates a sandbox and never renews the lease. Runs no hooks. */
+export async function existingSandboxSession(store: RecordStore, provider: SandboxProvider, message: Message): Promise<{ session: SandboxSession; home: string } | undefined> {
+  const value = (await store.record(message.server, 'sandbox', message.channel))?.value as SandboxRecord | undefined;
+  if (!value?.id || (value.expiresAt ?? 0) <= Date.now()) return undefined;
+  const session = await connectWithRetry(provider, value.id);
+  return session ? { session, home: value.home ?? SANDBOX_HOME } : undefined;
+}
 
 /** Returns the session of this channel or thread. Creates one when none is active, and renews the lease. A recorded sandbox that cannot be connected is replaced: the result then has created true. Never fails on a lost record race: it reads the record again. home is the home directory of the sandbox user; it is read once per sandbox and falls back to SANDBOX_HOME. */
 export async function sandboxSession(store: RecordStore, provider: SandboxProvider, message: Message, operationId: string): Promise<{ session: SandboxSession; created: boolean; template?: string; home: string }> {
@@ -66,7 +74,7 @@ export async function sandboxSession(store: RecordStore, provider: SandboxProvid
     const saved = await store.putRecord(message.server, 'sandbox', message.channel, { id: session.id, expiresAt: Date.now() + SANDBOX_LIFETIME_MS, ...(template ? { template } : {}), ...(found ? { home: found } : {}) }, record?.revision ?? 0);
     if (saved) {
       const home = found ?? SANDBOX_HOME;
-      await openHooks.get(store)?.(message, session, home);
+      for (const hook of openHooks.get(store) ?? []) await hook(message, session, home);
       return { session, created, ...(template ? { template } : {}), home };
     }
     if (created) await session.close().catch(error => logError('sandbox_create_cleanup_failed', error, { stage: 'sandbox cleanup', operationId }, true));

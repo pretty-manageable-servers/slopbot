@@ -21,6 +21,7 @@ const special: Record<string, { emoji: string; group?: [string, string] }> = {
   history_read: { emoji: "📖", group: ["message read", "message reads"] },
   view_image: { emoji: "🖼️", group: ["image view", "image views"] },
   attach_file: { emoji: "📎", group: ["file attach", "file attaches"] },
+  share_file: { emoji: "📤", group: ["file share", "file shares"] },
   read: { emoji: "📎" },
   write: { emoji: "📝" },
   edit: { emoji: "📝" },
@@ -64,6 +65,7 @@ const plainWordsOf: Record<string, (count: number) => string> = {
   file_store: count => `read ${plural(count, 'stored file')}`,
   file_store_write: count => `changed ${plural(count, 'stored file')}`,
   attach_file: count => `attached ${plural(count, 'file')}`,
+  share_file: count => `shared ${plural(count, 'file')}`,
   issue_draft: count => count === 1 ? 'drafted an issue' : `drafted ${plural(count, 'issue')}`,
   bot_info: count => `read bot info${times(count)}`,
 };
