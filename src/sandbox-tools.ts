@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import type { Message } from './domain.js';
 import type { RecordStore } from './records.js';
 import { requestTimings } from './request-timing.js';
@@ -14,6 +15,21 @@ const commandCharacters = 16000;
 const pathCharacters = 1024;
 const replacedNotice = 'New sandbox started; earlier files are gone.';
 const mkdirSeconds = 30;
+/** Image files that read returns as image input. Larger files are rejected; bigger images are scaled down. */
+const imageFile = /\.(png|jpe?g|gif|webp)$/i;
+const imageBytes = 25 * 1024 * 1024;
+const imageSide = 1568;
+
+/** Scales an image to fit imageSide and returns it as a data: URL (PNG stays PNG, the rest become JPEG). */
+async function imageDataUrl(bytes: Uint8Array, path: string): Promise<{ url: string; width: number; height: number }> {
+  const png = /\.png$/i.test(path);
+  let out;
+  try {
+    const image = sharp(bytes, { pages: 1 }).rotate().resize(imageSide, imageSide, { fit: 'inside', withoutEnlargement: true });
+    out = await (png ? image.png() : image.flatten({ background: '#ffffff' }).jpeg({ quality: 85 })).toBuffer({ resolveWithObject: true });
+  } catch { throw new ToolError(`${path} is not a readable image.`); }
+  return { url: `data:image/${png ? 'png' : 'jpeg'};base64,${out.data.toString('base64')}`, width: out.info.width, height: out.info.height };
+}
 
 /** Quotes one value for the POSIX shell. */
 export function shellQuote(value: string): string {
@@ -48,7 +64,7 @@ function readTool(store: RecordStore, provider?: SandboxProvider, profile?: Sand
   return {
     name: 'read',
     surface: 'top', needs: ['files'],
-    description: 'Read a text file in the sandbox. Returns numbered lines, at most 16000 characters. Relative paths start in your home directory. Use offset and limit to read long files in parts.',
+    description: 'Read a file in the sandbox. A text file returns numbered lines, at most 16000 characters; use offset and limit to read long files in parts. An image file (.png, .jpg, .jpeg, .gif, .webp) returns the image itself, so you can look at it. Relative paths start in your home directory.',
     fields: {
       path: { type: 'string', required: true, max: pathCharacters, description: 'File path. Absolute, or relative to your home directory.' },
       offset: { type: 'integer', min: 1, description: 'First line to return, counted from 1. Default 1.' },
@@ -60,6 +76,12 @@ function readTool(store: RecordStore, provider?: SandboxProvider, profile?: Sand
     async execute(context, args) {
       const { session, notice, home } = await workspace(store, provider, context, profile);
       const path = resolveSandboxPath(String(args.path), home);
+      if (imageFile.test(path)) {
+        const bytes = await requestTimings.wait('sandbox read', () => session.readBytes(path, imageBytes));
+        const image = await imageDataUrl(bytes, path);
+        const name = path.slice(path.lastIndexOf('/') + 1);
+        return { text: `${notice}Image ${path} (${image.width}x${image.height} as shown).`, images: [{ url: image.url, label: name }] };
+      }
       const text = await requestTimings.wait('sandbox read', () => session.read(path));
       if (text === '') return `${notice}The file is empty.`;
       const lines = text.endsWith('\n') ? text.slice(0, -1).split('\n') : text.split('\n');
