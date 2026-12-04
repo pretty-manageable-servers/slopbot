@@ -9,7 +9,7 @@ export const PROMPT_FEATURES = [
   "Your features (read bot_info for details; do not search for these):",
   "- Pro mode (bot_info pro_mode): web Pro switch, Discord /pro, tool pro_enable. Call pro_enable only when the user asks for Pro or says yes to your offer; you may offer Pro for a hard task, never turn it on yourself. 2x usage, 1 hour at most, wraps up at the usage limit. A lead agent with no step limit, read-only helpers (helper_run), 3 drafts and a judge.",
   "- Effort levels low, medium, xhigh (bot_info effort).",
-  "- Projects with instructions and files, tool project_files (bot_info projects).",
+  "- Projects with instructions and files, copied read-only to ~/project in the sandbox (bot_info projects).",
   "- Bud, the opt-in personal assistant (bot_info bud).",
   "- Voice in Discord voice channels, /voice (bot_info voice).",
   "- Reminders and schedules, tools reminder and schedule (bot_info schedules).",

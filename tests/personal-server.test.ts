@@ -72,7 +72,7 @@ test("tool access never asks the Discord directory about the personal workspace"
   const personal = new PersonalServer({ config, store, llm: { async *stream() {} }, usage: createUsageMeter(config, store), access: new ChannelAccess({ facts: async () => undefined }), team: { canEdit: async () => false } as never, directory });
   t.after(() => store.close());
   const message: Message = { id: "m1", server: PERSONAL_SERVER, channel: chat, author: user, text: "hello", addressed: true, timestamp: Date.now() };
-  assert.equal(await personal.workspace.tools.checkAccess(message, "file_store"), false);
+  assert.equal(await personal.workspace.tools.checkAccess(message, "attach_file"), false);
 });
 
 test("a reply in a personal-space web chat gets a model title", async t => {
