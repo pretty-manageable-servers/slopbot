@@ -10,8 +10,8 @@ catalogs:
       specifier: ^2.1.6
       version: 2.1.6
     agentic-ui-kit:
-      specifier: 0.10.3
-      version: 0.10.3
+      specifier: 0.10.5
+      version: 0.10.5
     hono:
       specifier: ^4.13.16
       version: 4.13.16
@@ -57,7 +57,7 @@ importers:
         version: link:packages/contracts
       agentic-ui-kit:
         specifier: 'catalog:'
-        version: 0.10.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.10.5(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
@@ -127,7 +127,7 @@ importers:
         version: 1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       agentic-ui-kit:
         specifier: 'catalog:'
-        version: 0.10.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.10.5(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 1.69.0
         version: 1.69.0(@types/react@19.3.0)(react@19.3.1)
@@ -206,7 +206,7 @@ importers:
     dependencies:
       agentic-ui-kit:
         specifier: 'catalog:'
-        version: 0.10.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.10.5(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -2049,8 +2049,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  agentic-ui-kit@0.10.3:
-    resolution: {integrity: sha512-DP4VkInKXTzvHfNMLGAuoSlVmFTjnNAIZW1Hh+9jrExxNqSg6IiArsDupYf9sxxY3c6NgTVYW42oT96ncOxlqQ==}
+  agentic-ui-kit@0.10.5:
+    resolution: {integrity: sha512-ShAOcp7/1QsRu48t3O9FsisOz/flHZeYaRvrVOn3iXiA5dfBOF9Gkd4Hyql873nK6cO1IlYG+fYGWeBgcvYi0w==}
     peerDependencies:
       react: ^19
       react-dom: ^19
@@ -5628,7 +5628,7 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  agentic-ui-kit@0.10.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  agentic-ui-kit@0.10.5(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@streamdown/code': 2.0.0(react@19.3.1)
       '@streamdown/math': 1.0.3(react@19.3.1)
