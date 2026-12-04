@@ -77,7 +77,7 @@ const shareId = /^[A-Za-z0-9_-]{22}$/;
 export const isShareId = (id: string): boolean => shareId.test(id);
 // Short labels for known tools. Arguments and results never go in a snapshot.
 const toolStatus = new Map<string, string>([
-  ["web_search", "Searched the web"], ["read", "Read a file"], ["write", "Wrote a file"], ["edit", "Edited a file"], ["file_store", "Used file storage"],
+  ["web_search", "Searched the web"], ["read", "Read a file"], ["write", "Wrote a file"], ["edit", "Edited a file"], ["file_store", "Used file storage"], ["share_file", "Shared a file"],
   ["shell", "Ran a command"], ["sandbox_manage", "Managed the sandbox"], ["history_search", "Searched channel history"], ["history_read", "Read channel history"],
   ["memory", "Checked saved memories"], ["memory_remember", "Saved a memory"], ["memory_forget", "Forgot a memory"],
   ["reminder", "Used a reminder"], ["poll_create", "Created a poll"], ["ui_publish", "Published a view"],
