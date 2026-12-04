@@ -4,7 +4,7 @@ type Policy = 'inline' | 'thread' | { actions: readonly string[] };
 /** Every native write tool belongs here. Edit this table to change automatic thread routing. */
 export const NATIVE_THREAD_POLICY = {
   assistant_idle: 'inline', assistant_notify: 'inline', bot_replies: 'inline', calibration: 'inline', channels: 'thread', context: 'inline', cooldown: 'inline',
-  default_effort: 'inline', edit: 'inline', file_store: 'inline', fix_watch: 'thread',
+  default_effort: 'inline', edit: 'inline', file_store: 'inline', share_file: 'inline', fix_watch: 'thread',
   inbox_add: 'inline', inbox_done: 'inline', index: 'thread', issue_draft: 'inline', file_report: 'inline',
   memory_forget: 'inline', memory_remember: 'inline', memory_update: 'inline', monitoring: 'inline', mute_users: 'inline',
   profile: 'inline', reactions: 'inline', reminder: 'inline', sandbox_manage: { actions: ['build_template'] },

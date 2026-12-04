@@ -8,7 +8,7 @@ import type { SandboxProvider, SandboxSession } from '../src/sandbox.js';
 const profile: SandboxProfile = { template: 'base', user: 'ubuntu', home: '/home/ubuntu', os: 'Ubuntu 24.04.1 LTS', installed: ['python3', 'node', 'git'] };
 
 test('prompt_text_deterministic: the same profile always gives the same sorted text', () => {
-  const text = 'Sandbox for read, write, edit and shell: Ubuntu 24.04.1 LTS, user ubuntu, home /home/ubuntu. Uploaded files are in /home/ubuntu/uploads. Installed: git, node, python3. No sudo. A sandbox expires 10 minutes after its last use.';
+  const text = 'Sandbox for read, write, edit and shell: Ubuntu 24.04.1 LTS, user ubuntu, home /home/ubuntu. Files: ~/attachments/<message-id>/ has this chat\'s attachments (images too). ~/project has the project files (read-only). ~/files/me (private chats) or ~/files/server (shared channels) has saved files; anything you write there is saved when the run ends, failures go to ~/files/NOT_SAVED.txt, and ~/files/MISSING.txt lists saved files that were not copied in. read shows images. Use attach_file to send a file and share_file to publish, DM, delete or load a saved file. Installed: git, node, python3. No sudo. A sandbox expires 10 minutes after its last use.';
   assert.equal(sandboxPromptText(profile), text);
   assert.equal(sandboxPromptText({ ...profile, installed: ['git', 'python3', 'node', 'git'] }), text);
   assert.equal(sandboxPromptText({ ...profile, installed: [] }), text.replace('git, node, python3', 'none of the common tools'));
