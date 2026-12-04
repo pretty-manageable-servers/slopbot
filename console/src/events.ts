@@ -138,10 +138,17 @@ export function liveMessage(view: TurnView): Message {
 export const STOPPED_KIND = "stopped";
 const stoppedPart = (id: string): Part => ({ type: "custom", id: `${id}:stopped`, status: "done", kind: STOPPED_KIND, data: null, text: "Stopped" });
 
-/** A saved reply with the thinking and tool parts of its turn before its own parts. Its text is the reply, so the view's text is not added. */
+/**
+ * A saved reply with the steps of its turn before its own parts. The saved text is the last round's reply, so the
+ * text of the turn's last round is not added. The text of earlier rounds (written before a tool call, such as an answer
+ * to a steer) is kept, as it was while the reply streamed.
+ */
 export function withSteps(message: Message, view: TurnView | undefined): Message {
   const isDrafts = (part: Part) => part.type === "custom" && part.kind === DRAFTS_KIND;
-  const steps = view ? turnParts(view).filter((part) => part.type !== "text") : [];
+  let lastTool = -1;
+  view?.parts.forEach((part, index) => { if (part.kind === "tool") lastTool = index; });
+  const earlierText = new Set(view ? view.parts.flatMap((part, index) => (part.kind === "text" && !part.label && index < lastTool ? [`${view.turn}:${index}`] : [])) : []);
+  const steps = view ? turnParts(view).filter((part) => part.type !== "text" || earlierText.has(part.id)) : [];
   const drafts = steps.filter(isDrafts);
   const before = steps.filter((part) => !isDrafts(part));
   const stopped = view?.status === "interrupted" ? [stoppedPart(message.id)] : [];
