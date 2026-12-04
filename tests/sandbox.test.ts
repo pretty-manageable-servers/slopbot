@@ -126,3 +126,20 @@ async function rejection(promise: Promise<unknown>): Promise<Error> {
   throw new Error('expected a rejection');
 }
 
+
+test('read returns an image file as image input, scaled down', async t => {
+  const f = setup(); t.after(() => f.store.close());
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 3000, height: 1000, channels: 3, background: '#f00' } }).png().toBuffer();
+  await f.registry.invoke(f.message, 'shell', { command: 'true' }, 'start', 'agent');
+  const session = await f.provider.connect('workspace-1');
+  session.readBytes = async () => new Uint8Array(png);
+  session.read = async () => { throw new Error('text read used for an image'); };
+  const result = await f.registry.invokeResult(f.message, 'read', { path: 'photos/front.PNG' }, 'img', 'agent');
+  assert.equal(result.images?.length, 1);
+  assert.match(result.images![0]!.url, /^data:image\/png;base64,/);
+  assert.equal(result.images![0]!.label, 'front.PNG');
+  assert.match(result.text, /1568x523/);
+  session.readBytes = async () => new TextEncoder().encode('not an image');
+  await assert.rejects(f.registry.invokeResult(f.message, 'read', { path: 'bad.jpg' }, 'bad', 'agent'), /not a readable image/);
+});
