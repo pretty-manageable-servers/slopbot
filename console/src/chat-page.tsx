@@ -41,7 +41,8 @@ function takeAsk(): string {
 const failed = (error: unknown, gone: string) => notifyError(error instanceof ApiError && error.status === 404 ? new Error(gone) : error);
 
 /** The chat page for `id`, or a new chat. It also opens a question or shared chat that came with a link. */
-export function ChatPage({ id }: { id?: string }) {
+/** `bud` marks a Bud chat: its header shows Bud and this label instead of the project chip. */
+export function ChatPage({ id, bud }: { id?: string; bud?: string }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const server = useServer();
@@ -163,6 +164,6 @@ export function ChatPage({ id }: { id?: string }) {
 
   return (
     <Chat key={id ?? "new"} id={id} title={current?.title ?? ""} effort={id ? current?.effort ?? "medium" : draftEffort} onEffort={setEffort} pro={id ? current?.pro ?? false : draftPro} onPro={setPro} onCreate={create} onSent={sent}
-      project={projects.find((p) => p.id === project) ?? null} projects={projects} onMove={moveTo} />
+      project={projects.find((p) => p.id === project) ?? null} projects={projects} onMove={moveTo} bud={bud} />
   );
 }

@@ -94,3 +94,14 @@ export const ActivityFirstPage: Story = {
     });
   },
 };
+
+/** The home chat is marked as Bud in its header, not offered a project. */
+export const HomeChatHeader: Story = {
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await step("The header shows the Bud chip and no project chip", async () => {
+      await expect(await page.findByTestId("bud-chip")).toHaveTextContent("Bud");
+      await expect(page.queryByText("Add to project")).toBeNull();
+    });
+  },
+};

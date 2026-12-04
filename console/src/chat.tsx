@@ -1,7 +1,7 @@
 // One private chat on screen: the saved messages, then the bot's live stream folded into kit messages.
 import { AttachButton, AttachmentRow, Button, ChatHeader, ChatView, DictationButton, EmptyState, ModelPicker, SidebarToggle, useAttachments } from "agentic-ui-kit";
-import { Button as LibraryButton, Menu, MenuItem, MenuList, MenuSeparator, MenuTrigger, PHONE_QUERY, Switch, Tooltip, useMediaQuery } from "slop-ui-components";
-import { ChevronsUpDown, Folder, Info, Paperclip, Share, Square } from "lucide-react";
+import { Badge, Button as LibraryButton, Menu, MenuItem, MenuList, MenuSeparator, MenuTrigger, PHONE_QUERY, Switch, Tooltip, useMediaQuery } from "slop-ui-components";
+import { ChevronsUpDown, Folder, Info, Paperclip, Share, Sprout, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type { ProjectSummary } from "./api-types";
@@ -66,10 +66,12 @@ interface ChatProps {
   projects: ProjectSummary[];
   /** Moves the chat to a project, or out of its project with null. */
   onMove: (project: string | null) => void;
+  /** A Bud chat (its home chat or a sprout's chat): the header shows Bud and this label, with no project chip. */
+  bud?: string | undefined;
 }
 
 /** One private chat: the saved messages and the live stream, with the composer. A chat without an `id` is new. */
-export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent, project, projects, onMove }: ChatProps) {
+export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent, project, projects, onMove, bud }: ChatProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   const server = useServer();
   const [pending, setPending] = useState(() => (id ? pendingSends.get(id) : undefined));
@@ -241,7 +243,7 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
       }}
       header={
         <ChatHeader
-          leading={<><SidebarToggle drawerOnly /><ProjectChip project={project} projects={projects} onMove={onMove} /></>}
+          leading={<><SidebarToggle drawerOnly />{bud !== undefined ? <BudChip label={bud} /> : <ProjectChip project={project} projects={projects} onMove={onMove} />}</>}
           title={messages.length ? title || "New chat" : ""}
           menu={id && messages.length ? <MenuList aria-label="Chat actions" className="min-w-56"><MenuItem icon={<Share />} onAction={() => setSharing(id)}>Share</MenuItem></MenuList> : undefined}
           actions={(status || (id && messages.length)) ? (
@@ -314,6 +316,15 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
 }
 
 const NO_PROJECT = "none";
+
+/** Marks a Bud chat in the header, in place of the project chip. */
+function BudChip({ label }: { label: string }) {
+  return (
+    <Badge tone="accent" icon={<Sprout aria-hidden className="size-3.5" />} className="max-w-56 truncate" data-testid="bud-chip">
+      {label ? `Bud · ${label}` : "Bud"}
+    </Badge>
+  );
+}
 
 /** The chat's project as a chip. Its menu moves the chat to another project, or out of its project. */
 function ProjectChip({ project, projects, onMove }: Pick<ChatProps, "project" | "projects" | "onMove">) {
