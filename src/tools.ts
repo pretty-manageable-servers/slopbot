@@ -182,6 +182,7 @@ const refusalByCapability: Record<Capability, string> = {
   channel_history: "This action is not available in this chat.",
   memory: "This action is not available in this chat.",
   files: "This action is not available in this chat.",
+  keeps_data: "This action is not available in private chats.",
 };
 
 /** The text returned when the message's surface lacks a capability the tool needs, or undefined when it has them all. */

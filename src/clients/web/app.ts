@@ -60,6 +60,12 @@ export function createApp(options: ConsoleOptions, backend: ConsoleBackend, widg
     app.use('/api/chats/*', (c, next) => c.req.method === 'GET' ? next() : writes(c, next));
     app.route('/api/chats', backend.chats);
   }
+  // Private (incognito) chats. Same checks as chat writes; nothing here is saved.
+  if (backend.incognito) {
+    const writes = guard(['POST', 'DELETE']);
+    app.use('/api/incognito/*', (c, next) => c.req.method === 'GET' ? next() : writes(c, next));
+    app.route('/api/incognito', backend.incognito);
+  }
   if (backend.projects) {
     const writes = guard(['POST', 'PATCH', 'DELETE']);
     app.use('/api/projects/*', (c, next) => c.req.method === 'GET' ? next() : writes(c, next));
