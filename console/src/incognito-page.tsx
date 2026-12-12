@@ -14,9 +14,15 @@ const ENDED = "This incognito chat has ended.";
 /** The ended flag of a chat, kept in the query cache. The page and the chat's calls both set it. */
 const endedKey = (id: string | undefined) => ["incognito-ended", id ?? ""] as const;
 
-/** Marks the chat ended on a 404 and passes the error on, so the chat still clears its pending send. */
+/**
+ * Marks the chat ended on a 404 and throws the page's own text, not the bot's, so the chat's error toast shows the same
+ * copy as the ended notice. Other errors pass on as they are.
+ */
 const endedOn = (client: QueryClient, chat: string) => (e: unknown): never => {
-  if (e instanceof ApiError && e.status === 404) client.setQueryData(endedKey(chat), true);
+  if (e instanceof ApiError && e.status === 404) {
+    client.setQueryData(endedKey(chat), true);
+    throw new Error(ENDED);
+  }
   throw e;
 };
 
