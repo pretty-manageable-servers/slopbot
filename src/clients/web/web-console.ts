@@ -12,6 +12,7 @@ import type { TranscriptRoutes } from './web-transcripts.js';
 import type { ShareService } from '../../shares.js';
 import type { WebSessionStore } from './web-session-store.js';
 import type { ChatRoutes } from './web-chats.js';
+import type { IncognitoRoutes } from './routes/incognito.js';
 import type { PmAudio } from '../../adapters/audio.js';
 import type { InboxItem } from '../../inbox.js';
 import type { LlmMode } from '../../llm-mode.js';
@@ -75,6 +76,8 @@ export interface ConsoleBackend {
   conversations?: TranscriptRoutes;
   /** Private chats: list, create, rename, delete, messages, stream and send. Owner only. */
   chats?: ChatRoutes;
+  /** Private (incognito) chats at /api/incognito. In memory only. */
+  incognito?: IncognitoRoutes;
   /** Posts a web reply as the signed-in user. Errors with a WebReplyError keep their status. */
   reply?(user: string, server: string | undefined, channel: string, text: string): Promise<unknown>;
   /** Login sessions. The database is the source of truth, so logins survive restarts. */

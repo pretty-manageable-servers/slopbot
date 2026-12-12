@@ -19,6 +19,8 @@ import { consoleOptions, createConsole } from "./clients/web/web-console.js";
 import { AdminPanel } from "./admin-panel.js";
 import { startConversationEventRetention } from "./run-events.js";
 import { createChatRoutes, WebChatService } from "./clients/web/web-chats.js";
+import { IncognitoChats } from "./clients/web/incognito-chats.js";
+import { incognitoRoutes } from "./clients/web/routes/incognito.js";
 import { createUsageMeter } from "./usage-meter.js";
 import { ChatTitles } from "./chat-titles.js";
 import { MemberDirectory } from "./member-directory.js";
@@ -101,6 +103,7 @@ export async function startLocalConsole(env: NodeJS.ProcessEnv = process.env): P
   const personalOpening = personal.ready(world.bot.id).then(() => personal.workspace);
   engine.add(PERSONAL_SERVER, personalOpening);
   openings.push(personalOpening);
+  const incognito = new IncognitoChats({ config, llm: serverLlm, usage, access, team, directory, ...(routing ? { degraded: routing } : {}), engine, botUser: world.bot.id });
   const localBackend = localConsoleBackend({ world, config, store, members, usage });
 
   const shareRule: ShareRule = { manager: (user, server) => directory.canManage(user, server), teamAdmin: user => team.canEdit(user) };
@@ -117,7 +120,7 @@ export async function startLocalConsole(env: NodeJS.ProcessEnv = process.env): P
   const admin = localConsoleAdmin({ world, team, panel });
   const consoleOptionsLive = { ...webOptions, ...(degraded ? { llmStatus: () => ({ mode: degraded.health.state().mode, canChat: degraded.router.select(undefined) !== undefined }), settings: store } : {}), ...(instructions ? { instructions } : {}) };
   const web = createConsole(consoleOptionsLive, {
-    ...localBackend, access, admin, chats: createChatRoutes(chats), ...(projects ? { projects } : {}), memories: memoryRoutes(store), ...(personal.assistant ? { assistant: personal.assistant.backend } : {}),
+    ...localBackend, access, admin, chats: createChatRoutes(chats), incognito: incognitoRoutes(incognito), ...(projects ? { projects } : {}), memories: memoryRoutes(store), ...(personal.assistant ? { assistant: personal.assistant.backend } : {}),
     continueShare: (user, id) => chats.continueShare(user, id, shares), shares, sessions: store,
   });
   const stop = async () => {
@@ -125,6 +128,7 @@ export async function startLocalConsole(env: NodeJS.ProcessEnv = process.env): P
     if (web.listening) await closeWeb(web);
     if (store instanceof PostgresStore) store.stopIndexing();
     for (const server of servers) await server.stop();
+    await incognito.close();
     await personal.stop();
     await store.finishIndexing();
     await store.close();
