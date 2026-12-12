@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import type { OperationsClient } from "../src/adapters/operations-client.js";
 import { SQLiteStore } from "../src/adapters/sqlite.js";
+import { issueDraftTools } from "../src/issue-drafts.js";
 import type { Message } from "../src/domain.js";
 import { UserFileStorage, objectStorageTools } from "../src/object-storage.js";
 import { INCOGNITO_SERVER, incognitoChannel } from "../src/personal.js";
 import { directMessageChannel, privateChannel } from "../src/private-chat.js";
+import { registerProfileTools } from "../src/profiles.js";
+import { registerReminderTools } from "../src/productivity/reminders.js";
 import { registerHistoryTools } from "../src/search/history-search.js";
+import { registerScheduleTool } from "../src/schedules/schedule-tool.js";
 import { sandboxManageTool } from "../src/sandbox.js";
 import { sandboxFileTools } from "../src/sandbox-tools.js";
 import { ToolError, ToolRegistry, discordOnlyMessage, webOnlyMessage, type ToolDefinition } from "../src/tools.js";
+import { registerUiTool } from "../src/ui/runtime.js";
 import { registerShowUiTool } from "../src/ui/show-ui.js";
 import { registerShowWidgetTool } from "../src/ui/show-widget.js";
 
@@ -92,4 +98,34 @@ test("web-incognito gets no file tools, while a web chat does", async t => {
   const offered = (message: Message) => tools.schemas(message).map(item => item.function.name);
   assert.ok(offered(webMessage).includes("shell"));
   assert.deepEqual(offered(incognito).filter(name => fileTools.includes(name)), []);
+});
+
+const keepsDataOffered = ["issue_draft", "profile", "reminder", "schedule", "ui_publish"];
+
+async function keepsDataTools(t: TestContext): Promise<ToolRegistry> {
+  const store = new SQLiteStore(); t.after(() => store.close());
+  const tools = new ToolRegistry(store, async () => true);
+  const authorize = async () => {};
+  registerReminderTools(tools, { store, authorize });
+  registerScheduleTool(tools, { store, authorize, isTeamEditor: () => false });
+  registerProfileTools(tools, store);
+  registerUiTool(tools);
+  for (const tool of issueDraftTools({ store, client: {} as unknown as OperationsClient, authorize })) tools.register(tool);
+  return tools;
+}
+
+test("web-incognito is not offered keeps_data tools", async t => {
+  const tools = await keepsDataTools(t);
+  const offered = tools.schemas(incognito).map(item => item.function.name);
+  assert.deepEqual(offered.filter(name => [...keepsDataOffered, "file_report"].includes(name)), []);
+  assert.ok(tools.refusal(incognito, "file_report"), "file_report is refused, so run_tools_code cannot reach it");
+});
+
+test("discord, discord-dm and web are offered keeps_data tools", async t => {
+  const tools = await keepsDataTools(t);
+  for (const message of [discordChannel, directMessage, webMessage]) {
+    const offered = tools.schemas(message).map(item => item.function.name);
+    assert.deepEqual(offered.filter(name => keepsDataOffered.includes(name)).sort(), keepsDataOffered, message.surface);
+    assert.equal(tools.refusal(message, "file_report"), undefined, message.surface);
+  }
 });

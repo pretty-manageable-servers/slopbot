@@ -155,7 +155,7 @@ export interface IssueDraftServices {
 export function issueDraftTools(services: IssueDraftServices): ToolDefinition[] {
   const { store, client } = services;
   const issueDraft: ToolDefinition = {
-    name: 'issue_draft', surface: 'top', access: 'member', effect: 'write', retrySafe: true,
+    name: 'issue_draft', surface: 'top', needs: ['keeps_data'], access: 'member', effect: 'write', retrySafe: true,
     description: 'Save a bug report draft for this channel or thread. Use it when the requester asks to file a bug. Give a short title, Expected, Actual, Steps, Acceptance check (a concrete check that verifies the fix), and up to 8 cites: message refs (m3), message IDs or tool-run IDs that support the report. Optional: hypotheses and missing. The draft is saved with a snapshot of each cite. A new call replaces the open draft. The requester files it with /file-report. Keep chat text short.',
     fields: {}, inputSchema: issueDraftInputSchema,
     resource: message => `issue-draft:${message.server}:${message.channel}`,
@@ -174,7 +174,7 @@ export function issueDraftTools(services: IssueDraftServices): ToolDefinition[] 
     },
   };
   const fileReport: ToolDefinition = {
-    name: 'file_report', access: 'member', effect: 'write', retrySafe: false, publicResult: () => true,
+    name: 'file_report', needs: ['keeps_data'], access: 'member', effect: 'write', retrySafe: false, publicResult: () => true,
     commandOnly: 'Only a person can file a report: use /file-report or the File report button.',
     description: 'File the open issue draft of this channel as a GitHub issue, or as a comment on issue_number. Only the draft requester or a bot admin can file it. Cites edited or deleted since the draft are marked in the issue, and do not block filing.',
     fields: { issue_number: { type: 'integer', description: 'Existing issue to comment on instead of creating a new issue', min: 1, max: Number.MAX_SAFE_INTEGER } },
