@@ -84,9 +84,9 @@ export default function Privacy() {
         <li>When Slopbot is removed from a server, you can ask us to delete that server&apos;s data.</li>
       </ul>
 
-      <h2>Private chats</h2>
+      <h2>Incognito chats</h2>
       <p>
-        Private chats in the web console are not saved: the chat is kept only in the bot&apos;s memory while it is open, and it ends when you close or reload the tab, after 1 hour with no activity, or when Slopbot restarts. PMServers keeps no copy of it: no chat history, no logs with its text, no titles, and the team cannot view it. Slopbot does not use your memory, instructions, profile or projects in a private chat, and does not save memories from it. Web search still works, and search queries go to the search provider. File and image uploads, the sandbox, reminders, schedules, bug reports and published UI are off.
+        Incognito chats in the web console are not saved: the chat is kept only in the bot&apos;s memory while it is open, and it ends when you close or reload the tab, after 1 hour with no activity, or when Slopbot restarts. PMServers keeps no copy of it: no chat history, no logs with its text, no titles, and the team cannot view it. Slopbot does not use your memory, instructions, profile or projects in a private chat, and does not save memories from it. Web search still works, and search queries go to the search provider. File and image uploads, the sandbox, reminders, schedules, bug reports and published UI are off.
       </p>
 
       <h2>7. Your choices and rights</h2>
