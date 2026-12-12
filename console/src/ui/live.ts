@@ -18,12 +18,26 @@ const HIDDEN_MS = 10_000;
 /** The stream URL that starts after the event `seq`. */
 export const streamUrlAfter = (url: string, seq: number) => `${url}${url.includes("?") ? "&" : "?"}after=${seq}`;
 
+/** Asks the stream's route whether it answers 404. The body is dropped as soon as the headers arrive. */
+async function answersGone(url: string): Promise<boolean> {
+  const abort = new AbortController();
+  try {
+    const response = await fetch(url, { signal: abort.signal, headers: { Accept: "text/event-stream" } });
+    abort.abort();
+    return response.status === 404;
+  } catch {
+    return false;
+  }
+}
+
 /** Opens an engine stream. Returns the function that closes it. */
 export function openEngineStream(url: string, handlers: {
   onEvent: (envelope: EngineEnvelope) => void;
   /** The bot ended the stream for good: the user lost access. `reason` is the bot's reason ("access"). */
   onClosed: (reason: string | undefined) => void;
   onStatus: (text: string) => void;
+  /** The route answered 404 after the browser gave up on the stream: the chat is gone, so the stream stops for good. Unset, a dropped stream always retries. */
+  onGone?: () => void;
 }): () => void {
   let source: EventSource | undefined;
   let last: number | undefined;
@@ -69,9 +83,22 @@ export function openEngineStream(url: string, handlers: {
     // The browser retries a dropped connection by itself (CONNECTING). It gives up (CLOSED) on an error answer,
     // for example a 502 from the proxy while the phone wakes up.
     current.onerror = () => {
-      if (current.readyState === EventSource.CLOSED) later();
-      else troubled();
+      if (current.readyState !== EventSource.CLOSED) troubled();
+      else if (handlers.onGone) void probe();
+      else later();
     };
+  };
+
+  // With onGone set, a 404 from the route ends the stream; any other answer retries as usual.
+  const probe = async () => {
+    const gone = await answersGone(url);
+    if (ended) return;
+    if (!gone) return later();
+    ended = true;
+    clearTimeout(retry);
+    clearTimeout(notice);
+    stopListening();
+    handlers.onGone?.();
   };
 
   const later = () => {

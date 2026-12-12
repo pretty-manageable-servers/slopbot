@@ -59,6 +59,8 @@ export interface ChatSource {
   send: (id: string, text: string, options: { effort: string; pro: boolean }) => Promise<unknown>;
   stop: (id: string) => Promise<{ stopped: number }>;
   eventsUrl: (id: string) => string;
+  /** The stream answered 404: the chat has ended. */
+  gone?: () => void;
 }
 
 interface ChatProps {
@@ -119,6 +121,7 @@ export function Chat({ id, source, hideAttach, title, effort, onEffort, pro, onP
         onEvent: (envelope) => setState((s) => (s ? applyEngineEvent(s, envelope, id) : s)),
         onClosed: () => setStatus("Access ended. Reload to check again."),
         onStatus: setStatus,
+        ...(source?.gone && { onGone: source.gone }),
       });
     };
     open().catch((e: Error) => setError(e.message));

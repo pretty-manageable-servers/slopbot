@@ -26,6 +26,25 @@ const endedOn = (client: QueryClient, chat: string) => (e: unknown): never => {
   throw e;
 };
 
+/** Chats whose page left and wait for their end. A StrictMode remount of the same chat takes its entry back. */
+const leaving = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Ends an incognito chat when its page goes: on pagehide (closing the tab) and on unmount (leaving inside the app).
+ * Returns the function that runs on unmount.
+ */
+export function endWhenLeft(id: string): () => void {
+  clearTimeout(leaving.get(id));
+  leaving.delete(id);
+  const end = () => incognito.end(id);
+  window.addEventListener("pagehide", end);
+  return () => {
+    window.removeEventListener("pagehide", end);
+    // A tick later, so a StrictMode remount of the same chat (setup, cleanup, setup) cancels it.
+    leaving.set(id, setTimeout(() => { leaving.delete(id); end(); }, 0));
+  };
+}
+
 export function IncognitoPage({ id }: { id?: string }) {
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -47,13 +66,7 @@ export function IncognitoPage({ id }: { id?: string }) {
       });
   }, [id, client, navigate]);
 
-  // Closing the tab ends the chat. keepalive lets the request leave while the page unloads.
-  useEffect(() => {
-    if (!id) return;
-    const end = () => incognito.end(id);
-    window.addEventListener("pagehide", end);
-    return () => window.removeEventListener("pagehide", end);
-  }, [id]);
+  useEffect(() => (id ? endWhenLeft(id) : undefined), [id]);
 
   const source = useMemo<ChatSource>(() => ({
     messages: async () => [],
@@ -61,7 +74,8 @@ export function IncognitoPage({ id }: { id?: string }) {
     // The bot answers a stop with 204 and no count, so a stop always reads as stopped.
     stop: (chat) => incognito.stop(chat).then(() => ({ stopped: 1 })).catch(endedOn(client, chat)),
     eventsUrl: incognito.eventsUrl,
-  }), [client]);
+    gone: () => client.setQueryData(endedKey(id), true),
+  }), [client, id]);
 
   if (ended) {
     return (
