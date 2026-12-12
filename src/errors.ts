@@ -88,7 +88,8 @@ export function logError(event: string, error: unknown, context: ErrorContext = 
 /** Private (incognito) scope: the message, causes and frames can carry chat text, so only the error's type fields and stage are kept. */
 function privateErrorLine(event: string, error: unknown, scope: ErrorContext): string {
   const source = (typeof error === 'object' && error !== null ? error : {}) as Record<string, unknown>;
-  const scalar = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? value : undefined;
+  // Strings only when they look like an identifier, so a free-text code cannot carry chat text.
+  const scalar = (value: unknown) => typeof value === 'number' || (typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(value)) ? value : undefined;
   return JSON.stringify({ type: 'error', timestamp: new Date().toISOString(), event: redactErrorText(event), name: scalar(source.name), code: scalar(source.code), status: scalar(source.status), context: { server: scope.server, stage: scope.stage } });
 }
 
