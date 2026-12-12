@@ -142,3 +142,16 @@ export const api = {
   memoryList: (filter: { query?: string; scope?: string; offset?: number }) => get<MemoryList>(`/api/memories${qs(filter)}`),
   deleteMemory: (id: string) => call<unknown>("DELETE", `/api/memories/${encodeURIComponent(id)}`),
 };
+
+const incognitoPath = (id: string) => `/api/incognito/${encodeURIComponent(id)}`;
+/** An incognito chat: not saved, nobody else sees it, and it ends when the tab closes. Its history is the event stream's replay. */
+export const incognito = {
+  create: () => post<{ id: string }>("/api/incognito"),
+  send: (id: string, change: { text: string; effort?: string; pro?: boolean }) => post<unknown>(`${incognitoPath(id)}/messages`, change),
+  stop: (id: string) => post<unknown>(`${incognitoPath(id)}/stop`),
+  eventsUrl: (id: string) => `${incognitoPath(id)}/events`,
+  /** Ends the chat when the page goes away. keepalive lets the request leave while the page unloads. */
+  end: (id: string) => {
+    void fetch(incognitoPath(id), { method: "DELETE", headers: { "X-CSRF-Token": csrf }, keepalive: true }).catch(() => {});
+  },
+};

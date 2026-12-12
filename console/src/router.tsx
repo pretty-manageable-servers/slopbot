@@ -1,6 +1,7 @@
 // The console's pages under /console (TanStack Router, routes in code):
 //   /                                     a new chat
 //   /chat/$chatId                         a private chat
+//   /private, /private/$id                an incognito chat: not saved, ends when the tab closes
 //   /server/$serverId                     the Servers view of one server: its Inbox
 //   /server/$serverId/channel/$channelId  a channel or thread transcript; ?run=<id> opens one conversation of it
 //   /projects                             the projects
@@ -13,6 +14,7 @@ import { createRootRoute, createRoute, createRouter } from "@tanstack/react-rout
 import { AssistantPage } from "./assistant/assistant-page";
 import { SproutPage } from "./assistant/sprout-page";
 import { ChatPage } from "./chat-page";
+import { IncognitoPage } from "./incognito-page";
 import { MemoryPage } from "./memory/memory-page";
 import { Layout } from "./layout";
 import { ProjectPage } from "./projects/project-page";
@@ -41,6 +43,9 @@ const newChatRoute = createRoute({
   },
 });
 export const chatRoute = createRoute({ getParentRoute: () => rootRoute, path: "chat/$chatId", component: function Page() { const { chatId } = chatRoute.useParams(); return <ChatPage key={chatId} id={chatId} />; } });
+/** An incognito chat: /private makes one and replaces the URL with /private/$id. */
+export const privateRoute = createRoute({ getParentRoute: () => rootRoute, path: "private", component: () => <IncognitoPage /> });
+export const privateChatRoute = createRoute({ getParentRoute: () => rootRoute, path: "private/$id", component: function Page() { const { id } = privateChatRoute.useParams(); return <IncognitoPage key={id} id={id} />; } });
 export const serverRoute = createRoute({ getParentRoute: () => rootRoute, path: "server/$serverId", component: ServerHome });
 export const projectsRoute = createRoute({ getParentRoute: () => rootRoute, path: "projects", component: ProjectsPage });
 export const projectRoute = createRoute({ getParentRoute: () => rootRoute, path: "project/$projectId", component: function Page() { const { projectId } = projectRoute.useParams(); return <ProjectPage key={projectId} id={projectId} />; } });
@@ -57,7 +62,7 @@ export const channelRoute = createRoute({
   },
 });
 
-export const routeTree = rootRoute.addChildren([newChatRoute, chatRoute, serverRoute, channelRoute, projectsRoute, projectRoute, memoryRoute, assistantRoute, sproutRoute]);
+export const routeTree = rootRoute.addChildren([newChatRoute, chatRoute, privateRoute, privateChatRoute, serverRoute, channelRoute, projectsRoute, projectRoute, memoryRoute, assistantRoute, sproutRoute]);
 
 export const router = createRouter({
   routeTree,
