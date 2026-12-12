@@ -49,8 +49,24 @@ const deleteAttachment = (chat: string, mime: string, id: string) => (attachment
   ? api.removeImage(chat, id)
   : api.removeFile(chat, id));
 
+/**
+ * Where a chat's history, sends and stop go. Without one, the saved chat API is used. An incognito chat
+ * (incognito-page.tsx) gives its own: no title, Share or project, and no attachments.
+ */
+export interface ChatSource {
+  /** The history to start from. An incognito chat has none: its stream replays what it has. */
+  messages: (id: string) => Promise<unknown[]>;
+  send: (id: string, text: string, options: { effort: string; pro: boolean }) => Promise<unknown>;
+  stop: (id: string) => Promise<{ stopped: number }>;
+  eventsUrl: (id: string) => string;
+}
+
 interface ChatProps {
   id: string | undefined;
+  /** Where the chat's data comes from. Omitted for a saved chat. */
+  source?: ChatSource;
+  /** No attach button and no file drop: the chat takes no files. */
+  hideAttach?: boolean;
   title: string;
   effort: string;
   onEffort: (effort: string) => void;
@@ -71,7 +87,7 @@ interface ChatProps {
 }
 
 /** One private chat: the saved messages and the live stream, with the composer. A chat without an `id` is new. */
-export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent, project, projects, onMove, bud }: ChatProps) {
+export function Chat({ id, source, hideAttach, title, effort, onEffort, pro, onPro, onCreate, onSent, project, projects, onMove, bud }: ChatProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   const server = useServer();
   const [pending, setPending] = useState(() => (id ? pendingSends.get(id) : undefined));
@@ -95,12 +111,11 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
     if (!id) return;
     let close: (() => void) | undefined, closed = false;
     const open = async () => {
-      const page = await api.messages(id);
+      const messages = (source ? await source.messages(id) : (await api.messages(id)).messages) as BotMessage[];
       if (closed) return;
-      const messages = page.messages as BotMessage[];
       setState(emptyChat(messages.map((m) => toKitMessage(m, id)), repliesOf(messages), runTurnsOf(messages)));
       // Live engine events from the newest on. The steps of earlier replies are loaded by useTurns.
-      close = openEngineStream(api.eventsUrl(id), {
+      close = openEngineStream(source ? source.eventsUrl(id) : api.eventsUrl(id), {
         onEvent: (envelope) => setState((s) => (s ? applyEngineEvent(s, envelope, id) : s)),
         onClosed: () => setStatus("Access ended. Reload to check again."),
         onStatus: setStatus,
@@ -110,9 +125,10 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
     return () => { closed = true; close?.(); };
   }, [id]);
 
-  const turnSource = useMemo<TurnSource | undefined>(() => (id ? {
+  // An incognito chat has no saved turns to load: its steps come from the stream.
+  const turnSource = useMemo<TurnSource | undefined>(() => (source ? undefined : id ? {
     turnEvents: (turn) => api.turnEvents(id, turn).then(timedEvents),
-  } : undefined), [id]);
+  } : undefined), [id, source]);
   useTurns(state, setState, turnSource ?? NO_TURNS);
 
   const saved = useMemo(() => (state ? chatMessages(state) : []), [state]);
@@ -178,7 +194,8 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
     void (async () => {
       chat = await ensureChat();
       pendingSends.set(chat, sent);
-      await api.send(chat, text, images, files);
+      if (source) await source.send(chat, text, { effort, pro });
+      else await api.send(chat, text, images, files);
       attachments.clear();
       onSent(chat);
     })().catch((e: Error) => {
@@ -193,7 +210,7 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
   const stop = () => {
     if (!id || stopping) return;
     setStopping(true);
-    api.stop(id).then(({ stopped }) => {
+    (source ? source.stop(id) : api.stop(id)).then(({ stopped }) => {
       // A reply still waiting to start sends no events, so its thinking row turns into "Stopped" here.
       setPending((current) => {
         if (!current || !stopped) return current;
@@ -243,13 +260,13 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
       }}
       header={
         <ChatHeader
-          leading={<><SidebarToggle drawerOnly />{bud !== undefined ? <BudChip label={bud} /> : <ProjectChip project={project} projects={projects} onMove={onMove} />}</>}
-          title={messages.length ? title || "New chat" : ""}
-          menu={id && messages.length ? <MenuList aria-label="Chat actions" className="min-w-56"><MenuItem icon={<Share />} onAction={() => setSharing(id)}>Share</MenuItem></MenuList> : undefined}
+          leading={<><SidebarToggle drawerOnly />{bud !== undefined ? <BudChip label={bud} /> : !source && <ProjectChip project={project} projects={projects} onMove={onMove} />}</>}
+          title={!source && messages.length ? title || "New chat" : ""}
+          menu={id && messages.length && !source ? <MenuList aria-label="Chat actions" className="min-w-56"><MenuItem icon={<Share />} onAction={() => setSharing(id)}>Share</MenuItem></MenuList> : undefined}
           actions={(status || (id && messages.length)) ? (
             <>
               {status && <span role="status">{status}</span>}
-              {id && messages.length > 0 && <span ref={shareButton} className="inline-flex"><Button variant="ghost" size="sm" onPress={() => setSharing(id)}>Share</Button></span>}
+              {id && messages.length > 0 && !source && <span ref={shareButton} className="inline-flex"><Button variant="ghost" size="sm" onPress={() => setSharing(id)}>Share</Button></span>}
             </>
           ) : undefined}
         />
@@ -265,12 +282,14 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
         },
         allowEmpty: attachments.attachments.length > 0,
         submitDisabled: attachments.uploading || sending,
-        onFiles: addFiles,
+        onFiles: hideAttach ? undefined : addFiles,
         leading: (
           <>
+            {!hideAttach && (
             <AttachButton label="Attach">
               <MenuList aria-label="Add to this message" className="min-w-56"><MenuItem icon={<Paperclip />} onAction={() => fileInput.current?.click()}>Add images or files</MenuItem></MenuList>
             </AttachButton>
+            )}
             <UsageMeter server={server.id} busy={busy} />
           </>
         ),
@@ -298,6 +317,7 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
       emptyState={(composer) => <EmptyState icon={<Logo size={40} />} greeting="What can Slopbot do for you?">{composer}{phone && <div className="mt-2 flex items-center justify-center gap-3">{modelControls}</div>}<Disclaimer /></EmptyState>}
       disclaimer={<>{phone && <div className="mb-1 flex items-center justify-center gap-3">{modelControls}</div>}<Disclaimer /></>}
     />
+    {!hideAttach && (
     <input
       ref={fileInput}
       type="file"
@@ -308,6 +328,7 @@ export function Chat({ id, title, effort, onEffort, pro, onPro, onCreate, onSent
         event.currentTarget.value = "";
       }}
     />
+    )}
     </div>
     <ImageViewer image={viewing} onClose={() => setViewing(null)} />
     <ShareDialog chatId={sharing} triggerRef={shareButton} onClose={() => setSharing(null)} />

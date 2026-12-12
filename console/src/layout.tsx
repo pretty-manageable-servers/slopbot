@@ -5,7 +5,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { AppShell, ChatList, SidebarItem, defaultIcons } from "agentic-ui-kit";
 import { MenuItem, MenuList, MenuSeparator, SegmentedControl, confirm } from "slop-ui-components";
-import { Brain, Pencil, Share, Sprout, Trash2 } from "lucide-react";
+import { Brain, EyeOff, Pencil, Share, Sprout, Trash2 } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { ApiError, api } from "./api";
 import { assistantQuery } from "./assistant/queries";
@@ -63,7 +63,7 @@ function Shell() {
           options={[{ id: "chats", label: "Chats", icon: icons.chats }, { id: "servers", label: "Servers", icon: icons.server }]}
           onChange={(next) => void (next === "servers" ? navigate({ to: "/server/$serverId", params: { serverId: server.id } }) : navigate({ to: "/" }))} />
       }
-      nav={mode === "chats" ? <><NewChat /><Assistant /><Projects /><Memory /></> : undefined}
+      nav={mode === "chats" ? <><NewChat /><IncognitoChat /><Assistant /><Projects /><Memory /></> : undefined}
       footer={
         <AccountMenu
           name={session.me?.displayName ?? session.user}
@@ -93,6 +93,13 @@ function NewChat() {
   const navigate = useNavigate();
   const onNew = !!useMatchRoute()({ to: "/" });
   return <SidebarItem icon={defaultIcons.edit} label="New chat" active={onNew} onPress={() => void navigate({ to: "/" })} />;
+}
+
+/** An incognito chat: not saved, ends when the tab closes. Active on /private and /private/$id. */
+function IncognitoChat() {
+  const navigate = useNavigate();
+  const active = !!useMatchRoute()({ to: "/private", fuzzy: true });
+  return <SidebarItem icon={<EyeOff size={16} />} label="Incognito chat" active={active} onPress={() => void navigate({ to: "/private" })} />;
 }
 
 /** The projects page. Active on the list and on each project. */
