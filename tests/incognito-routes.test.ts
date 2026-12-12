@@ -58,8 +58,8 @@ test("create, send, stop and delete answer 201, 202, 204 and 204", async t => {
   const created = await f.call("POST", "/api/incognito");
   assert.equal(created.status, 201);
   const id = created.json.id as string;
-  assert.equal((await f.call("POST", `/api/incognito/${id}/messages`, { text: "hi", effort: "high", pro: true })).status, 202);
-  assert.deepEqual(f.calls.sent, [{ text: "hi", effort: "high", pro: true }]);
+  assert.equal((await f.call("POST", `/api/incognito/${id}/messages`, { text: "hi", effort: "xhigh", pro: true })).status, 202);
+  assert.deepEqual(f.calls.sent, [{ text: "hi", effort: "xhigh", pro: true }]);
   assert.equal((await f.call("POST", `/api/incognito/${id}/stop`)).status, 204);
   assert.equal((await f.call("DELETE", `/api/incognito/${id}`)).status, 204);
   assert.deepEqual([f.calls.stopped, f.calls.ended], [[id], [id]]);

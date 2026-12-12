@@ -30,7 +30,11 @@ function fixture(t: TestContext, env: Record<string, string> = {}) {
   const chats = make();
   t.after(async () => { await chats.close(); main.close(); });
   const memory = (c: IncognitoChats) => (c as unknown as { store: SQLiteStore }).store;
-  const settle = (c: IncognitoChats) => (c as unknown as { personal: { workspace: { worker: { idle(): Promise<void> } } } }).personal.workspace.worker.idle();
+  // Waits until the reply is saved: the run starts in the background, so idle() alone can return before it begins.
+  const settle = async (c: IncognitoChats, id: string) => {
+    for (let i = 0; i < 2000 && !(await memory(c).recentChannelMessages(INCOGNITO_SERVER, incognitoChannel(id), 10)).some(m => m.isBot); i++) await new Promise(resolve => setImmediate(resolve));
+    await (c as unknown as { personal: { workspace: { worker: { idle(): Promise<void> } } } }).personal.workspace.worker.idle();
+  };
   return { chats, main, usage, make, memory, settle, advance: (ms: number) => { clock += ms; } };
 }
 
@@ -73,7 +77,7 @@ test("usage is counted under the personal server", async t => {
   const f = fixture(t);
   const { id } = await f.chats.create(ALICE);
   await f.chats.send(ALICE, id, { text: "hello" });
-  await f.settle(f.chats);
+  await f.settle(f.chats, id);
   const personal = await f.main.userTokenTotals(PERSONAL_SERVER, ALICE);
   assert.ok(personal.reduce((sum, row) => sum + row.input, 0) >= 100, "tokens counted");
   assert.deepEqual(await f.main.userTokenTotals(INCOGNITO_SERVER, ALICE), []);
@@ -90,7 +94,7 @@ test("end deletes the memory rows", async t => {
   const f = fixture(t);
   const { id } = await f.chats.create(ALICE);
   await f.chats.send(ALICE, id, { text: "remember this marker" });
-  await f.settle(f.chats);
+  await f.settle(f.chats, id);
   const store = f.memory(f.chats), channel = incognitoChannel(id);
   assert.ok((await store.recentChannelMessages(INCOGNITO_SERVER, channel, 10)).length >= 2, "message and reply are in memory");
   await f.chats.end(ALICE, id);

@@ -54,6 +54,7 @@ export class IncognitoChats implements IncognitoChatService {
   private readonly personal: PersonalServer;
   private readonly sweeper: ReturnType<typeof setInterval>;
   private readonly now: () => number;
+  private closed = false;
 
   constructor(private readonly deps: IncognitoDeps) {
     this.now = deps.now ?? Date.now;
@@ -131,6 +132,8 @@ export class IncognitoChats implements IncognitoChatService {
   }
 
   async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
     clearInterval(this.sweeper);
     for (const id of [...this.chats.keys()]) await this.drop(id, true);
     await this.personal.stop();

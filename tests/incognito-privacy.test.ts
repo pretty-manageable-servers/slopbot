@@ -29,7 +29,7 @@ function dump(path: string): Map<string, string> {
   } finally { db.close(); }
 }
 
-test("a private chat leaves its text nowhere outside memory", async t => {
+test("a private chat leaves its text nowhere outside memory", async () => {
   const marker = `PRIVATE-${randomBytes(8).toString("hex")}`;
   const work = mkdtempSync(join(tmpdir(), "slopbot-incognito-privacy-"));
   const cwd = process.cwd();
@@ -56,16 +56,20 @@ test("a private chat leaves its text nowhere outside memory", async t => {
     config, llm, usage: createUsageMeter(config, main), access: new ChannelAccess({ facts: async () => undefined }), team: { canEdit: async () => false } as never,
     directory: { isMember: async () => false, canManage: async () => false } as unknown as Directory, engine: { add() { /* not needed */ } }, botUser: "bot",
   });
-  const settle = () => (chats as unknown as { personal: { workspace: { worker: { idle(): Promise<void> } } } }).personal.workspace.worker.idle();
+  // The run starts in the background, so wait for the model call first, then for the workers.
+  const settle = async (until: () => boolean) => {
+    for (let i = 0; i < 2000 && !until(); i++) await new Promise(resolve => setImmediate(resolve));
+    await (chats as unknown as { personal: { workspace: { worker: { idle(): Promise<void> } } } }).personal.workspace.worker.idle();
+  };
   try {
     const { id } = await chats.create(ALICE);
     await chats.send(ALICE, id, { text: `first ${marker}` });   // the run throws
-    await settle();
+    await settle(() => calls >= 1);
     await chats.send(ALICE, id, { text: `second ${marker}` });  // the run answers
-    await settle();
+    await settle(() => calls >= 2);
     assert.ok(calls >= 2, "both runs reached the model");
     await chats.end(ALICE, id);
-    await settle();
+    await settle(() => true);
   } finally {
     await chats.close();
     for (const key of ["log", "info", "warn", "error", "debug"] as const) console[key] = saved[key];
