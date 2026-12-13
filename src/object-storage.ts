@@ -39,6 +39,11 @@ export function storagePath(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 300 || /[\\\u0000-\u001f\u007f]/.test(value) || value.split('/').some(part => !part || part === '.' || part === '..')) throw new ToolError('Use a relative storage path such as reports/result.csv, without empty, . or .. segments.');
   return value;
 }
+export interface SaveFileInput {
+  server: string; requester: string; isAdmin: boolean; scope?: StorageScope;
+  path: string; bytes: Uint8Array; contentType: string; overwrite?: boolean;
+  operationId?: string; assertActive?: () => Promise<void>;
+}
 export class UserFileStorage {
   constructor(private readonly store: RecordStore, private readonly provider?: ObjectStorageProvider) {}
   private configured(): ObjectStorageProvider {
@@ -62,11 +67,19 @@ export class UserFileStorage {
     return entries.map(record => { const file = record.value as unknown as StoredFile; return { ...file, storageScope: scope, ...(scope !== 'user' ? { server } : {}), createdBy: file.createdBy ?? file.owner }; }).filter(file => !file.deleted && (view === 'public' ? file.public : scope === 'server' ? file.public || canChange(file, requester, scope, isAdmin) : file.owner === requester) && (!owner || scope === 'server' || file.owner === owner) && file.path.startsWith(prefix)).sort((a, b) => a.path.localeCompare(b.path) || a.owner.localeCompare(b.owner));
   }
   async save(context: ToolContext, path: string, bytes: Uint8Array, contentType: string, overwrite = false, scope: StorageScope = 'user_server'): Promise<StoredFile> {
+    return this.saveFile({ server: context.message.server, requester: context.message.author, isAdmin: context.isAdmin, scope, path, bytes, contentType, overwrite, operationId: context.operationId, assertActive: () => context.assertActive() });
+  }
+  /** save without a ToolContext, for the run-end save of sandbox files. assertActive defaults to no check. */
+  async saveFile(input: SaveFileInput): Promise<StoredFile> {
+    const { bytes, overwrite = false, scope = 'user_server', isAdmin } = input;
+    const { contentType } = input;
+    let { path } = input;
+    const context = { operationId: input.operationId ?? 'sandbox-files', isAdmin, assertActive: input.assertActive ?? (async () => undefined) };
     const provider = this.configured();
     path = storagePath(path);
     if (bytes.length > MAX_STORED_FILE_BYTES) throw new ToolError('Stored files are limited to 10 MiB.');
     if (!/^[\w.+-]+\/[\w.+-]+(?:;[\x20-\x7e]+)?$/.test(contentType)) throw new ToolError('Provide a valid MIME content_type.');
-    const requester = context.message.author, server = context.message.server, owner = scope === 'server' ? server : requester;
+    const requester = input.requester, server = input.server, owner = scope === 'server' ? server : requester;
     const loc = location(server, owner, path, scope);
     const previous = await this.store.record(loc.server, loc.kind, loc.id);
     const priorFile = previous?.value as unknown as StoredFile | undefined;

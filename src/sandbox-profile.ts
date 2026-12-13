@@ -68,7 +68,7 @@ export async function probeSandboxProfile(provider: SandboxProvider): Promise<Sa
 export function sandboxPromptText(profile: SandboxProfile): string {
   const installed = [...new Set(profile.installed)].sort();
   const list = installed.length ? installed.join(', ') : 'none of the common tools';
-  return `Sandbox for read, write, edit and shell: ${profile.os}, user ${profile.user}, home ${profile.home}. Uploaded files are in ${profile.home}/uploads. Installed: ${list}. No sudo. A sandbox expires ${SANDBOX_LIFETIME_MS / 60000} minutes after its last use.`;
+  return `Sandbox for read, write, edit and shell: ${profile.os}, user ${profile.user}, home ${profile.home}. Files: ~/attachments/<message-id>/ has this chat's attachments (images too). ~/project has the project files (read-only). ~/files/me (private chats) or ~/files/server (shared channels) has saved files; anything you write there is saved when the run ends, failures go to ~/files/NOT_SAVED.txt, and ~/files/MISSING.txt lists saved files that were not copied in. read shows images. Use attach_file to send a file and share_file to publish, DM, delete or load a saved file. Installed: ${list}. No sudo. A sandbox expires ${SANDBOX_LIFETIME_MS / 60000} minutes after its last use.`;
 }
 
 /** The prompt paragraph when a profile is known, otherwise undefined: no line is added. */

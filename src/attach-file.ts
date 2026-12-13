@@ -5,7 +5,7 @@ import type { RecordStore } from "./records.js";
 import { readSandboxFile, type SandboxProvider } from "./sandbox.js";
 import type { SandboxProfile } from "./sandbox-profile.js";
 import { matchName, sniffMedia } from "./media-sniff.js";
-import { storagePath, type ObjectStorageProvider, type StorageScope, type UserFileStorage } from "./object-storage.js";
+import type { ObjectStorageProvider } from "./object-storage.js";
 import { ToolError, type ToolDefinition, type ToolRegistry } from "./tools.js";
 
 /** Up to this size the file is attached to the Discord reply. */
@@ -86,7 +86,8 @@ export function startAttachLinkSweep(store: RecordStore, provider: ObjectStorage
 export interface AttachDeps {
   store: RecordStore;
   queue: AttachQueue;
-  storage: UserFileStorage;
+  /** Unused; removed with the workspace wiring (WP7). */
+  storage?: unknown;
   /** Object storage for links. Without it, files over 10 MB are refused. */
   provider?: ObjectStorageProvider;
   /** The sandbox of the task. Without it, sandbox paths are refused. */
@@ -96,31 +97,22 @@ export interface AttachDeps {
 
 const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(bytes < 1024 * 1024 ? 2 : 1)} MB`;
 
-/** attach_file: queues a sandbox file or a file_store file for the reply of this run. No URLs. */
+/** attach_file: queues a sandbox file for the reply of this run. No URLs. */
 export function registerAttachFile(registry: ToolRegistry, deps: AttachDeps): void {
   const tool: ToolDefinition = {
     name: "attach_file", surface: "top", needs: ["files"], access: "member", effect: "read", retrySafe: true,
-    description: "Attach a file to your reply: a sandbox file (path) or a file_store file (store:<scope>/<path>, scope user, server or user_server). Media is shown inline. Files over 10 MB become a 7-day link in the reply. Files over 100 MB are refused.",
+    description: "Attach a file from the sandbox to your reply, for example ~/files/me/report.pdf or ~/out/chart.png. Media is shown inline. Files over 10 MB become a 7-day link in the reply. Files over 100 MB are refused.",
     fields: {
-      path: { type: "string", required: true, description: "Sandbox path, or store:<scope>/<path> for a file_store file." },
+      path: { type: "string", required: true, description: "Sandbox path of the file." },
       name: { type: "string", description: "File name to show. Default: the file's own name." },
       description: { type: "string", description: "One short line shown with the file." },
     },
     execute: async (context, args) => {
       await deps.authorize(context.message);
-      const path = String(args.path), server = context.message.server, requester = context.message.author;
-      let bytes: Uint8Array, defaultName: string;
-      const stored = /^store:(user|server|user_server)\/(.+)$/.exec(path);
-      if (path.startsWith("store:")) {
-        if (!stored) throw new ToolError("Use store:<scope>/<path>, where scope is user, server or user_server.");
-        const scope = stored[1] as StorageScope, owner = scope === "server" ? server : requester;
-        const read = await deps.storage.read(server, requester, owner, storagePath(stored[2]), scope, context.isAdmin);
-        bytes = read.bytes; defaultName = read.file.path.split("/").at(-1)!;
-      } else {
-        if (!deps.sandbox) throw new ToolError("Sandbox is not configured.");
-        bytes = await readSandboxFile(deps.store, deps.sandbox.provider, context, path, LINK_MAX_BYTES + 1, deps.sandbox.profile?.home);
-        defaultName = path.split("/").at(-1) || "file";
-      }
+      const path = String(args.path), server = context.message.server;
+      if (!deps.sandbox) throw new ToolError("Sandbox is not configured.");
+      const bytes = await readSandboxFile(deps.store, deps.sandbox.provider, context, path, LINK_MAX_BYTES + 1, deps.sandbox.profile?.home);
+      const defaultName = path.split("/").at(-1) || "file";
       if (bytes.length > LINK_MAX_BYTES) throw new ToolError(`That file is ${mb(bytes.length)}. Files over 100 MB cannot be attached.`);
       const media = sniffMedia(bytes);
       const name = matchName(attachName(args.name ? String(args.name) : defaultName), media);

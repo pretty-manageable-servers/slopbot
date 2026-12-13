@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { SQLiteStore } from '../src/adapters/sqlite.js';
 import { AttachQueue, LINK_SECONDS, LINK_MAX_BYTES, fileBatches, registerAttachFile, runKey, sweepAttachLinks, type AttachDeps } from '../src/attach-file.js';
 import { matchName, sniffMedia } from '../src/media-sniff.js';
-import { UserFileStorage, type ObjectStorageProvider } from '../src/object-storage.js';
+import type { ObjectStorageProvider } from '../src/object-storage.js';
 import type { SandboxProvider } from '../src/sandbox.js';
 import type { Message } from '../src/domain.js';
 import type { ToolContext, ToolDefinition, ToolRegistry } from '../src/tools.js';
@@ -28,15 +28,15 @@ function fakeProvider(): ObjectStorageProvider & { puts: { key: string; contentT
   return provider;
 }
 
-function setup(sandboxBytes: Uint8Array, provider?: ObjectStorageProvider) {
+function setup(sandboxBytes: Uint8Array, provider?: ObjectStorageProvider, readPaths: string[] = []) {
   const store = new SQLiteStore();
   void store.putRecord(SERVER, 'sandbox', CHANNEL, { id: 'sandbox-1', expiresAt: Date.now() + 60_000, home: '/home/user' }, 0);
-  const sandbox = { connect: async () => ({ readBytes: async (_path: string, max: number) => { if (sandboxBytes.length > max) throw new Error('too big'); return sandboxBytes; } }) } as unknown as SandboxProvider;
+  const sandbox = { connect: async () => ({ readBytes: async (path: string, max: number) => { readPaths.push(path); if (sandboxBytes.length > max) throw new Error('too big'); return sandboxBytes; } }) } as unknown as SandboxProvider;
   const queue = new AttachQueue();
   let tool: ToolDefinition | undefined;
   const registry = { register(definition: ToolDefinition) { tool = definition; } } as unknown as ToolRegistry;
   const deps: AttachDeps = {
-    store, queue, storage: new UserFileStorage(store, provider), ...(provider ? { provider } : {}),
+    store, queue, ...(provider ? { provider } : {}),
     sandbox: { provider: sandbox }, authorize: async () => undefined,
   };
   registerAttachFile(registry, deps);
@@ -104,6 +104,17 @@ test('large_file_goes_to_storage_link', async () => {
     assert.equal(await sweepAttachLinks(f.store, provider, SERVER, later), 1);
     assert.deepEqual(provider.deleted, [provider.puts[0]!.key]);
     assert.equal(await sweepAttachLinks(f.store, provider, SERVER, later), 0);
+  } finally { f.close(); }
+});
+
+test('store_prefix_is_a_sandbox_path', async () => {
+  const readPaths: string[] = [];
+  const f = setup(PNG, undefined, readPaths);
+  try {
+    await f.run({ path: 'store:user/x.png' });
+    assert.equal(readPaths.length, 1);
+    assert.match(readPaths[0]!, /\/store:user\/x\.png$/);
+    assert.equal(f.queue.take(runKey(SERVER, MESSAGE)).files.length, 1);
   } finally { f.close(); }
 });
 

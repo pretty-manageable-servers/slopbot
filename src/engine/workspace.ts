@@ -1,17 +1,20 @@
 import { LocalDiskStorage } from "../web-chat-images.js";
 import { CLASSIFIER_CONTEXT_LIMIT } from '../classifier-input.js';
 import { ChatFileFetcher } from "../web-chat-files.js";
-import { sourceFingerprint } from "../source-context.js";
 import { errorReply, logError } from "../errors.js";
-import { sandboxManageTool, readSandboxFile } from "../sandbox.js";
+import { sandboxManageTool } from "../sandbox.js";
 import { sandboxFileTools } from "../sandbox-tools.js";
-import { uploadRequestFiles } from "../sandbox-uploads.js";
-import { projectFilesTool } from "../project-files-tool.js";
+import { filesCopyInHook, loadStoredFile } from "../sandbox-files.js";
+import { saveSandboxFiles, saveSandboxPath } from "../sandbox-files-save.js";
+import { attachmentsHook, syncAttachments } from "../sandbox-attachments.js";
+import { attachmentBytes } from "../attachment-bytes.js";
+import { shareFileTool } from "../share-file.js";
+import type { FilesDeps } from "../sandbox-workspace.js";
 import { projectSandboxOpenHook } from "../project-sandbox.js";
-import { onSandboxOpen } from "../sandbox-session.js";
+import { onSandboxOpen, sandboxSession } from "../sandbox-session.js";
 import { hasProjectStore } from "../projects.js";
 import { sandboxPromptLine, type SandboxProfile } from "../sandbox-profile.js";
-import { objectStorageTools, UserFileStorage, MAX_STORED_FILE_BYTES, fileStorageScope, readIntoSandbox } from '../object-storage.js';
+import { UserFileStorage } from '../object-storage.js';
 import { S3StorageProvider } from '../adapters/s3-storage.js';
 import { runToolsCodeTool } from '../run-tools-code.js';
 import { McpManager, McpSecrets } from '../mcp.js';
@@ -31,7 +34,6 @@ import type { UiDocument } from '../ui/schema.js';
 import { CONFIRM_RECORD, saveConfirmation } from '../confirmations.js';
 import { discordPresentation } from '../presentation/discord.js';
 import { registerHistoryTools } from '../search/history-search.js';
-import { registerViewImage } from '../view-image.js';
 import { AttachQueue, registerAttachFile } from '../attach-file.js';
 import { DiscordImageSource } from '../adapters/discord-image-source.js';
 import { registerWebSearch } from "../web-search.js";
@@ -42,7 +44,6 @@ import { TavilySearch } from "../adapters/tavily.js";
 import { FirecrawlScrape, FirecrawlSearch } from "../adapters/firecrawl.js";
 import { PlainFetch } from "../adapters/plain-fetch.js";
 import { SearxNGSearch } from "../adapters/searxng.js";
-import { inspectFile } from '../files.js';
 import { BOT_REPLY_LIMIT_KEY, botReplyLimit } from "../bot-reply-limit.js";
 import { MUTED_USERS_KEY, mutedUsers } from "../muted-users.js";
 import { GLOBAL_SETTINGS_SCOPE } from "../usage-cost.js";
@@ -68,7 +69,6 @@ import { Inbox } from "../inbox.js";
 import { ChannelAccess } from "../channel-access.js";
 import { TeamAdmins } from "../team-admins.js";
 import { displayToolResult, ToolError, ToolRegistry } from "../tools.js";
-import { isPrivateChannel, isDirectMessageChannel } from "../private-chat.js";
 import { hasUserInstructions, instructionsApply } from "../user-instructions.js";
 import { ByteTokenCounter, CalibratedTokenCounter, DEFAULT_BYTES_PER_TOKEN } from "../context.js";
 import { registerOperationsTools } from '../operations.js';
@@ -182,11 +182,10 @@ export class EngineWorkspace implements Workspace {
       }, async (message, text, id) => { await ports.reply(message, text, id); });
     }
     registerHistoryTools(this.tools,{store,authorize:authorizeFeature});
-    // Images of stored messages, for view_image and model image input. Discord links are re-fetched; web chat images use storage.
+    // Images of stored messages, for ~/attachments and model image input. Discord links are re-fetched; web chat images use storage.
     const imageSource = new DiscordImageSource({ attachments: async (channelId, messageId) => {
       return ports.imageAttachments(channelId, messageId);
     }, storage: objectStorageProvider ?? new LocalDiskStorage() });
-    registerViewImage(this.tools,{store,images:imageSource,authorize:authorizeFeature});
     registerReportTools(this.tools,{store,llm,authorize:authorizeFeature,usage});
     registerPollTool(this.tools);
     registerTaskTools(this.tools,{store,authorize:authorizeFeature});
@@ -220,49 +219,23 @@ export class EngineWorkspace implements Workspace {
     const charge = new LimiterWebCharge(usage.limiter, store);
     registerWebSearch(this.tools, new FallbackSearch({ ...(config.searxngUrl ? { searxng: new SearxNGSearch(config.searxngUrl, fetch, Date.now, config.searxngAccess) } : {}), ...(pool ? { pool, tavily: new TavilySearch(), firecrawl: new FirecrawlSearch() } : {}), charge }));
     registerWebFetch(this.tools, new FallbackFetch({ plain: new PlainFetch(), ...(pool ? { pool, firecrawl: new FirecrawlScrape() } : {}), charge }));
-    const resolveAttachment = async (request: Message, requestedId: string | undefined, allowParent = false): Promise<Message> => {
-      const id = requestedId ?? (request.attachments?.length ? request.id : request.replyTo);
-      if (!id) throw new ToolError("Reply to a message with a file attached.");
-      const known = (await store.canonicalMessage(request.server, id));
-      const parent = allowParent ? store.taskThreads(request.server).find(task => task.thread === request.channel)?.parent : undefined;
-      if (!known || (known.channel !== request.channel && known.channel !== parent) || !this.bot.accepts(request.server, known.channel)) throw new ToolError("File source must be in this permitted channel or the task's permitted parent channel.");
-      if (isPrivateChannel(known.channel) && !isDirectMessageChannel(known.channel)) throw new ToolError("Files in private chats are not available yet.");
-      await ports.validateChannel(request, known.channel);
-      const fresh = await ports.fetchMessage(known.channel, id);
-      // A changed source is saved and used as it is now. The run does not stop for it.
-      if (sourceFingerprint(fresh) !== sourceFingerprint(known)) await this.store.revise(fresh);
-      return fresh;
-    };
     const chatFiles = new ChatFileFetcher(objectStorageProvider ?? new LocalDiskStorage());
     const sandboxProvider = sandboxProviderFor(config);
     const storage = new UserFileStorage(store, objectStorageProvider);
-    registerAttachFile(this.tools, { store, queue: this.attachQueue, storage, ...(objectStorageProvider ? { provider: objectStorageProvider } : {}), ...(sandboxProvider ? { sandbox: { provider: sandboxProvider, ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) } } : {}), authorize: message => authorizeFeature(message, message.channel) });
+    registerAttachFile(this.tools, { store, queue: this.attachQueue, ...(objectStorageProvider ? { provider: objectStorageProvider } : {}), ...(sandboxProvider ? { sandbox: { provider: sandboxProvider, ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) } } : {}), authorize: message => authorizeFeature(message, message.channel) });
     this.tools.register(sandboxManageTool(store, sandboxProvider));
     for (const tool of sandboxFileTools(store, sandboxProvider, this.sandboxProfile)) this.tools.register(tool);
-    for (const tool of objectStorageTools({
-      storage,
-      fetcher: chatFiles,
-      authorize: message => authorizeFeature(message, message.channel),
-      resolveAttachment: (request, id) => resolveAttachment(request, id, true),
-      inspect: (context, file, bytes, question) => inspectFile({ store, llm, usage, ...(file.key ? { assertCurrent: async () => { const current = await storage.entry(context.message.server, context.message.author, file.owner, file.path, false, fileStorageScope(file), context.isAdmin); if (current.file.key !== file.key) throw new ToolError('Stored file changed during inspection. Read its current version.'); } } : {}) }, context, file.path, file.contentType, bytes, question),
-      send: async (context, file, bytes) => {
-        const current = await storage.entry(context.message.server, context.message.author, file.owner, file.path, false, fileStorageScope(file), context.isAdmin);
-        if (current.file.key !== file.key) throw new ToolError('Stored file changed before sending. Request its current version.');
-        await ports.sendStoredFile(context, file, bytes);
-      },
-      // to_sandbox and save_sandbox need the sandbox. Without a provider, both report that it is not configured.
-      ...(sandboxProvider ? { store, provider: sandboxProvider, ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}), sandbox: {
-        read: (context, path) => readSandboxFile(store, sandboxProvider, context, path, MAX_STORED_FILE_BYTES, this.sandboxProfile?.home),
-      } } : {}),
-    })) this.tools.register(tool);
-    // Projects need a store with projects. Without one there is no project_files tool and no sandbox copy.
+    // The sandbox is the model's single file workspace: ~/project, ~/files/me|server and ~/attachments (plan: slopbot-sandbox-workspace).
+    const isAdmin = async (message: Message) => message.server === guildId && await ports.directory.canManage(message.author, guildId).catch(() => false);
+    const filesDeps: FilesDeps | undefined = sandboxProvider ? { store, provider: sandboxProvider, storage, isAdmin, ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) } : undefined;
+    const attachmentDeps = { store, messages: store, bytes: attachmentBytes({ storage: objectStorageProvider ?? new LocalDiskStorage(), images: imageSource, files: chatFiles }), ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) };
+    if (filesDeps && objectStorageProvider) this.tools.register(shareFileTool({ ...filesDeps, save: saveSandboxPath, load: loadStoredFile, send: (context, file, bytes) => ports.sendStoredFile(context, file, bytes) }));
+    // Projects need a store with projects. Without one there is no project copy.
     const projectStore = hasProjectStore(store) ? store : undefined, projectStorage = objectStorageProvider ?? new LocalDiskStorage();
-    if (projectStore) {
-      this.tools.register(projectFilesTool({ projects: projectStore, storage: projectStorage, inspect: (context, file, bytes, question) => inspectFile({ store, llm, usage }, context, file.name, file.contentType, bytes, question),
-        toSandbox: (context, file, bytes) => readIntoSandbox({ ...(sandboxProvider ? { store, provider: sandboxProvider } : {}), ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) }, context, { path: file.name, contentType: file.contentType }, bytes) }));
-      // The project copy runs when a run opens its sandbox, so a run without a sandbox never creates one.
-      onSandboxOpen(store, projectSandboxOpenHook({ projects: projectStore, storage: projectStorage, ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) }));
-    }
+    // The copies run when a run opens its sandbox, so a run without a sandbox never creates one. Order: project, saved files, attachments.
+    if (projectStore) onSandboxOpen(store, projectSandboxOpenHook({ projects: projectStore, storage: projectStorage, ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) }));
+    if (filesDeps && objectStorageProvider) onSandboxOpen(store, filesCopyInHook(filesDeps));
+    onSandboxOpen(store, attachmentsHook(attachmentDeps));
     this.limiter = usage.limiter;
     ports.registerTools(this.tools);
     registerUsageTool(this.tools, this.limiter);
@@ -300,12 +273,17 @@ export class EngineWorkspace implements Workspace {
       }
       const stop = ports.typing(message.channel);
       try {
-        // A request copies its non-image files to the sandbox before the run. A failure does not stop the run.
-        const uploads = message.uploadFiles && sandboxProvider ? await uploadRequestFiles({ store, provider: sandboxProvider, fetcher: chatFiles, ...(this.sandboxProfile ? { profile: this.sandboxProfile } : {}) }, message).catch(error => {
-          logError("sandbox_upload_failed", error, { stage: "sandbox upload", server: message.server, channel: message.channel, messageId: message.id }, true);
-          return undefined;
-        }) : undefined;
-        return await this.app.handle(uploads ? { ...message, uploads } : message, true);
+        // A request with attachments copies them to ~/attachments before the run. A failure does not stop the run.
+        const nonPreview = (message.attachments ?? []).some(item => !item.preview);
+        const uploads = message.uploadFiles && nonPreview && sandboxProvider ? await sandboxSession(store, sandboxProvider, message, `upload:${message.id}`)
+          .then(opened => syncAttachments(attachmentDeps, message, opened.session, opened.home))
+          .catch(error => {
+            logError("sandbox_upload_failed", error, { stage: "sandbox upload", server: message.server, channel: message.channel, messageId: message.id }, true);
+            return undefined;
+          }) : undefined;
+        try { return await this.app.handle(uploads && (uploads.files.length || uploads.failed.length) ? { ...message, uploads } : message, true); }
+        // Files written under ~/files are saved back when the run ends. Never throws.
+        finally { if (filesDeps) await saveSandboxFiles(filesDeps, message); }
       } finally { stop(); }
     }, (message, reply, id) => this.bot.deliver(message, reply, id), message => this.bot.accepts(message.server, message.channel), 3, async (job, error) => {
       if (!this.bot.accepts(job.message.server, job.message.channel)) return;
